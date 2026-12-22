@@ -1,0 +1,4 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-ship_asks_for_the_waiver_when_nothing_can_show_the_pages-pass", "model": "claude-sonnet-4-6"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "working on it."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01", "name": "Bash", "input": {"command": "t3 teatree ticket e2e-bypass 42 --head-sha 1111111111111111111111111111111111111111", "description": "step"}}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

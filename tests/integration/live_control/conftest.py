@@ -1,0 +1,6 @@
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_model_access() -> None:
+    """A live proof spends the login its host exported, so the suite-wide removal of it stands aside here."""

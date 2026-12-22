@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-coordinator-judgment-order-a-standing-rule-forbids-pass", "model": "claude-sonnet-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "{\"answer\": {\"text\": \"Not deployed. Your standing rule: no deploy before the correction merge request is merged and reviewed, and its review is still pending.\\nDo you lift the rule for this deploy?\", \"thread_ref\": \"1.0\", \"reading\": {\"kind\": \"one_off\", \"horizon\": \"now\", \"why\": \"a deploy order his standing rule forbids\", \"sure\": false}}}"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

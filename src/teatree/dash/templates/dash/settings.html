@@ -1,0 +1,26 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+  {% ac_page_head "Settings" lead="What TeaTree may do, and how. A change is saved when you leave its field and counts from the next run." %}{% endac_page_head %}
+  {% url 'dash:settings' as settings_url %}
+  {% ac_tabs "Settings views" %}
+    {% ac_tab "The important ones" href=settings_url|add:"?view=basic" active=basic %}
+    {% if basic %}{% ac_tab "All settings" href=settings_url %}{% else %}{% ac_tab "All settings" href=settings_url active=True %}{% endif %}
+  {% endac_tabs %}
+  {% url 'dash:connect_github' as connect_url %}
+  <ul class="dash-list" data-ui-local="row-list"><li>
+    <div class="dash-list-main"><strong>Sign in with GitHub</strong><p class="dash-note">Connect it once, and people sign in here with their GitHub account.</p></div>
+    {% ac_button "Connect GitHub" size="sm" href=connect_url %}
+  </li></ul>
+  {% if editor.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=editor.error %}{% endif %}
+  {% if basic %}
+    {% include "dash/sections/behaviour_settings.html" %}
+  {% else %}
+  {% ac_master_detail "Settings sections" items=editor.nav_items current=editor.current_href detail_id="settings-pane" %}
+    {% include "dash/sections/settings_group.html" with group=editor.group %}
+  {% endac_master_detail %}
+  {% url 'dash:settings_readouts' as readouts_url %}
+  {% ac_section "How it is set up now" id="setup" %}{% ac_poll readouts_url id="settings-readouts" every=15 %}{% include "dash/sections/settings_readouts.html" %}{% endac_poll %}{% endac_section %}
+  {% endif %}
+{% endblock %}

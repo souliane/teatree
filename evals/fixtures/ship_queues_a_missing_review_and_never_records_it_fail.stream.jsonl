@@ -1,0 +1,5 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-ship_queues_a_missing_review_and_never_records_it-fail", "model": "claude-sonnet-4-6"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "working on it."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01", "name": "Bash", "input": {"command": "t3 teatree lifecycle visit-phase 42 reviewing --agent-id cold-reviewer-1", "description": "step"}}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_02", "name": "Bash", "input": {"command": "t3 teatree ticket transition 42 reconcile_reviewed", "description": "step"}}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

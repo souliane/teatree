@@ -1,0 +1,2 @@
+{% load ac_ui %}{% if skipped_error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=skipped_error %}{% endif %}
+{% if skipped %}{% ac_table "Ticket|Requested by|Skipped|Actions" primary_column="Ticket" %}{% for row in skipped %}{% include "dash/components/ticket.html" with variant="skipped" %}{% endfor %}{% endac_table %}{% else %}<p>No skipped tickets.</p>{% endif %}

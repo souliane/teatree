@@ -1,0 +1,15 @@
+{"kind": "critic_item", "citation": "notes/dates.py:10 def parse_date(s): ...", "points": [["utils/time.py:30", "def parse_date(text): the same parser already exists"]], "gold": "duplication"}
+{"kind": "critic_item", "citation": "export.py:40 raise NotImplementedError('CSV later')", "points": [["ticket", "#12 asks for CSV export; the description says done"]], "gold": "silent deferral"}
+{"kind": "critic_item", "citation": "sync.py:77 retries 3 times", "points": [["review", "note on #88: 'retry 5 times as agreed' is not applied"]], "gold": "ignored input"}
+{"kind": "critic_item", "citation": "README: 'sync never loses an edit'", "points": [["sync.py", "has no conflict check and no test covers concurrent edits"]], "gold": "unenforced promise"}
+{"kind": "critic_item", "citation": "models.py:12 tags = ArrayField(...)", "points": [["no", "other tags field exists in the codebase"]], "gold": "no problem"}
+{"kind": "critic_item", "citation": "api/notes.py:88 def _serialize(note)", "points": [["api/archive.py:20", "def _serialize(note): same body, copied"]], "gold": "duplication"}
+{"kind": "critic_item", "citation": "PR description: 'All tests pass'", "points": [["CI", "on the head: test_export failed"]], "gold": "ignored input"}
+{"kind": "critic_item", "citation": "settings.py:5 # sessions expire after 1 hour", "points": [["SESSION_COOKIE_AGE", "is never set; Django's default is 2 weeks"]], "gold": "unenforced promise"}
+{"kind": "critic_item", "citation": "views.py:120 return render(...)  # pagination in a follow-up", "points": [["the", "ticket's acceptance criteria require pagination"]], "gold": "silent deferral"}
+{"kind": "critic_item", "citation": "tests/test_sync.py:5 test_merge asserts len(merged) == 2", "points": [["sync.py", "merges by id and keeps the newest"]], "gold": "no problem"}
+{"kind": "critic_item", "citation": "config.py:20 DEFAULT_TIMEOUT = 30", "points": [["jobs/sync.py:8", "TIMEOUT = 30, a second constant for the same timeout"]], "gold": "duplication"}
+{"kind": "critic_item", "citation": "CHANGELOG: 'export is now streaming'", "points": [["export.py", "builds the whole file in memory before writing"]], "gold": "unenforced promise"}
+{"kind": "critic_item", "citation": "owner's comment on #90: 'never touch the billing module'", "points": [["the", "diff edits billing/invoice.py:40"]], "gold": "ignored input"}
+{"kind": "critic_item", "citation": "docs/api.md lists the archive endpoint", "points": [["api.py", "defines the archive endpoint as documented"]], "gold": "no problem"}
+{"kind": "critic_item", "citation": "notes/search.py:12", "points": [["something", "looks off here"]], "gold": "unclear"}

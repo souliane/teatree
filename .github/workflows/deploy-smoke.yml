@@ -1,0 +1,123 @@
+# Starts the deploy kit on a throwaway cluster and checks that the instance works, from the images this commit builds.
+#
+# k3s-bootstrap-smoke runs deploy/kubernetes/single-node/bootstrap.sh on the runner itself: a dry run after the first
+# run must plan nothing and a second run must leave every object as it was; then the admin and the worker, one run
+# placed through the worker's own code, the admission policy, and the network policies, each with a control probe
+# outside the instance. It is the one check of the bootstrap and of the policies being enforced.
+# The instance gets one secret, its database's URL (and the server its password), both written by
+# deploy/kubernetes/components/postgres/database-credentials.sh; every other mount is optional, so each role starts without.
+name: Deploy smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - deploy/**
+      - src/teatree/agent_sandbox/**
+      - src/teatree/secret_writer/**
+      - src/teatree/boot/**
+      - scripts/ci/build-images.sh
+      - scripts/ci/deploy-smoke.sh
+      - scripts/ci/deploy_smoke.py
+      - scripts/ci/write-kustomization.sh
+      - .github/workflows/deploy-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-smoke-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NAMESPACE: teatree
+
+jobs:
+  k3s-bootstrap-smoke:
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    env:
+      KUBECTL: sudo k3s kubectl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Meet the bootstrap's floors (no swap; the disk the runner's preinstalled toolchains hold)
+        run: |
+          sudo swapoff -a
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /var/lib
+      - name: Build the images (the base is reused when main published it for the same inputs)
+        id: images
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: scripts/ci/build-images.sh "$OWNER"
+      - name: Save the runtime image as an archive k3s imports
+        env:
+          RUNTIME: ${{ steps.images.outputs.runtime }}
+        run: docker save "$RUNTIME" -o "$RUNNER_TEMP/teatree.tar"
+      - name: The instance over single-node, and an empty secrets folder
+        env:
+          RUNTIME: ${{ steps.images.outputs.runtime }}
+        run: |
+          scripts/ci/write-kustomization.sh "$RUNNER_TEMP/instance" --image "$RUNTIME" single-node
+          # No forge account here to read the commit identity from, so a second init container stores one.
+          cat >> "$RUNNER_TEMP/instance/kustomization.yaml" <<'IDENTITY'
+          patches:
+            - target:
+                kind: Deployment
+                name: admin
+              patch: |-
+                - op: add
+                  path: /spec/template/spec/initContainers/-
+                  value:
+                    name: smoke-commit-identity
+                    image: teatree
+                    command: [python, -P, -m, teatree, config_setting, set, factory_commit_identity,
+                      '"Deploy Smoke <smoke@example.invalid>"']
+                    envFrom: [{configMapRef: {name: factory-config}}]
+                    volumeMounts:
+                      - {name: home, mountPath: /home/factory}
+                      - {name: control-db, mountPath: /var/lib/teatree/control-db}
+                      - {name: secrets-init, mountPath: /run/factory-secrets, readOnly: true}
+          IDENTITY
+          mkdir -p "$RUNNER_TEMP/secrets"
+      - name: First run of the bootstrap, at the k3s release it pins
+        env:
+          RUNTIME: ${{ steps.images.outputs.runtime }}
+        run: |
+          sudo deploy/kubernetes/single-node/bootstrap.sh --image "$RUNTIME" --image-archive "$RUNNER_TEMP/teatree.tar" \
+            --secrets-dir "$RUNNER_TEMP/secrets" --instance-dir "$RUNNER_TEMP/instance"
+      - name: A dry run after it plans nothing, and a second run leaves every object as it was
+        env:
+          RUNTIME: ${{ steps.images.outputs.runtime }}
+        run: |
+          set -o pipefail
+          inputs=(--image "$RUNTIME" --image-archive "$RUNNER_TEMP/teatree.tar" --secrets-dir "$RUNNER_TEMP/secrets"
+            --instance-dir "$RUNNER_TEMP/instance")
+          sudo deploy/kubernetes/single-node/bootstrap.sh --dry-run "${inputs[@]}" | tee "$RUNNER_TEMP/plan.log"
+          if grep '^bootstrap: would ' "$RUNNER_TEMP/plan.log"; then
+            echo "::error::the bootstrap plans changes on a server it has just set up"
+            exit 1
+          fi
+          scripts/ci/deploy-smoke.sh snapshot | sort > "$RUNNER_TEMP/before.txt"
+          sudo deploy/kubernetes/single-node/bootstrap.sh "${inputs[@]}"
+          scripts/ci/deploy-smoke.sh snapshot | sort > "$RUNNER_TEMP/after.txt"
+          diff -u "$RUNNER_TEMP/before.txt" "$RUNNER_TEMP/after.txt"
+      - name: The admin answers, and the worker is ready and reports its status
+        run: |
+          scripts/ci/deploy-smoke.sh admin
+          scripts/ci/deploy-smoke.sh worker
+      - name: One run placed through the worker's own code, and the admission policy on the Job it builds
+        run: |
+          scripts/ci/deploy-smoke.sh run
+          scripts/ci/deploy-smoke.sh admission
+      - name: The network policies, each check beside a control probe outside the instance
+        env:
+          IMAGE: ${{ steps.images.outputs.runtime }}
+        run: scripts/ci/deploy-smoke.sh network
+      - name: Show the instance's pods, Jobs, events and logs
+        if: failure()
+        run: scripts/ci/deploy-smoke.sh dump

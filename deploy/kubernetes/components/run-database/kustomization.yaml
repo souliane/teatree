@@ -1,0 +1,21 @@
+# A PostgreSQL server of its own in every run pod, for projects that declare a database: `t3 run tests` builds the
+# project's test database there from the checkout's dump and migrations.
+# Optional: an instance whose projects declare no database leaves it out, and the factory then refuses a project that
+# declares one with a message naming this folder.
+#
+# It extends the base's run pod template. The server runs as
+# a sidecar of the run (Kubernetes 1.29 or later, already required by the base), listens on the pod's loopback only,
+# keeps its data in the pod and draws its password at its start, so it ends with the run and no other pod reaches it.
+# Each run pod then counts the server's memory limit and data size on the node beside its own.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+patches:
+  - path: podtemplate-agent-run.yaml
+
+# The roles read the server's major here; the run reads it from its container's env (podtemplate-agent-run.yaml).
+configMapGenerator:
+  - name: factory-config
+    behavior: merge
+    literals:
+      - FACTORY_RUN_DATABASE=17

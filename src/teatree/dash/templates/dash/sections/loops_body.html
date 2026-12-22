@@ -1,0 +1,6 @@
+{% load ac_ui %}{% ac_page_head control.headline lead="A loop is a small job that TeaTree does again and again." %}{% endac_page_head %}
+{% if page_error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=page_error %}{% endif %}
+{% ac_section "What runs now" id="mode" %}
+  {% include "dash/components/mode.html" with variant="full" mode=control.mode %}
+{% endac_section %}
+{% url "dash:loops_table" as loops_table_url %}{% ac_poll loops_table_url id="loops-table" every=5 %}{% include "dash/sections/loops_table.html" %}{% endac_poll %}

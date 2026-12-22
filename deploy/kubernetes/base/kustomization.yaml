@@ -1,0 +1,48 @@
+# The teatree instance on any Kubernetes cluster with a default StorageClass and NetworkPolicy support.
+#
+# Namespace-free: the kustomization that uses this base sets the namespace (single-node sets `teatree`) and carries the
+# instance-name replacement of single-node, so the two cluster-wide admission objects of two instances on one cluster
+# never share a name (scripts/ci/write-kustomization.sh --namespace writes it). The base runs the admin (with init),
+# the worker and the egress proxy; each agent run is a pod of its own, posted as a Job from the PodTemplate agent-run
+# (Kubernetes 1.30 or later). The components add the rest: secret-writer, forge-writer, egress-https (443 out), slack,
+# mcp, webhook-receiver, postgres (the control database's server; without it the instance names a server of its own in
+# the factory-control-db-url secret) and run-database.
+# Instance values (image, host names, ingress, secret values, the egress allowlist) stay in the instance's own
+# kustomization, outside this repository.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - serviceaccounts.yaml
+  - rbac.yaml
+  - storage.yaml
+  - admin.yaml
+  - worker.yaml
+  - networkpolicies.yaml
+  - podtemplate-agent-run.yaml
+  - egress-proxy.yaml
+  - admission.yaml
+
+# A fixed name, so a kustomization around single-node can add components that read it; after a change, restart the
+# deployments that read it.
+generatorOptions:
+  disableNameSuffixHash: true
+
+# Read with envFrom by every role but the run pod, which reads FACTORY_DEPLOYMENT_MODE alone and no credential. Guard
+# switches and other FACTORY_ settings an instance adds go here too (behavior: merge in its own kustomization), never a
+# second place.
+# FACTORY_DEPLOYMENT_MODE is company or personal (teatree.deployment_mode; docs/blueprint/deployment.md): a personal
+# instance sets it here with each switch it implies, and a value that is not a mode stops every role at start.
+configMapGenerator:
+  - name: factory-config
+    literals:
+      - FACTORY_SECRET_DIR=/run/factory-secrets
+      - FACTORY_DEBUG=0
+      # An agent process on a busy host answers its first request later than the SDK's own 60 seconds.
+      - CLAUDE_CODE_STREAM_CLOSE_TIMEOUT=300000
+      - FACTORY_DEPLOYMENT_MODE=company
+      - FACTORY_GITHUB_READ_TOKEN_FILE=/run/factory-github-read-token/read-token.json
+  # The hosts this instance adds to the egress proxy's allowlist, one per line; empty by default.
+  - name: egress-allowlist
+    literals:
+      - allowlist.txt=

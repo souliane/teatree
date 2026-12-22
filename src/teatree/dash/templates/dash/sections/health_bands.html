@@ -1,0 +1,74 @@
+{% load ac_ui dash_format %}{% ac_page_head headline %}{% if not health.verdict.error %}<p id="verdict" data-test="health-verdict">{% if health.loops.worker_dead %}{% ac_badge "Broken" "danger" %}{% else %}{% ac_badge health.verdict.status|verdict_words health.verdict.status %}{% endif %}</p>{% endif %}{% endac_page_head %}
+{% ac_section id="findings" %}
+  {% if health.verdict.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=health.verdict.error %}{% endif %}
+  {% ac_walker label="Findings that need attention" %}
+  {% if health.verdict.open_issues or telemetry.incidents or health.loops.worker_dead %}<ul class="dash-list" data-ui-local="row-list">
+    {% if health.loops.worker_dead %}{% include "dash/components/finding_row.html" with variant="stopped" %}{% endif %}
+    {% for row in health.verdict.open_issues %}{% include "dash/components/finding_row.html" with variant="issue" %}{% endfor %}
+    {% for row in telemetry.incidents %}{% include "dash/components/finding_row.html" with variant="incident" %}{% endfor %}
+  </ul>{% elif not health.verdict.error %}<p>TeaTree checks its database, its connections, its loops and its agents by itself, and lists here what it cannot repair.</p>{% endif %}
+  {% if health.loops.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=health.loops.error %}{% endif %}
+{% endac_section %}
+
+{% ac_section "Capacity" id="capacity" %}
+  {% with cap=health.capacity %}
+    {% if cap.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=cap.error %}{% endif %}
+    {% if cap.idle %}<div id="credential-idle">{% ac_notice tone="warn" title="Idle" %}{{ cap.idle.description }}{% endac_notice %}</div>{% endif %}
+    {% if cap.pools or cap.spend %}{% ac_stats %}
+      {% if cap.pools %}{% with seats=cap.pools %}
+        {% ac_stat "Agents on tickets" seats.work_occupied %}
+        {% ac_stat "Tasks waiting" seats.queue_depth %}
+      {% endwith %}{% endif %}
+      {% if cap.spend %}
+        {% ac_stat "Spent this month" cap.spend.so_far %}
+        {% ac_stat "Likely by the end of it" cap.spend.at_month_end %}
+      {% endif %}
+    {% endac_stats %}{% endif %}
+    {% if cap.parked_lanes %}
+      {% ac_section "Waiting for a usage limit" id="parked-lanes" %}
+      <ul class="dash-list" data-ui-local="row-list">{% for lane in cap.parked_lanes %}<li><div class="dash-list-main"><strong>{{ lane.lane|default:"Default login" }}</strong><p class="dash-note">{{ lane.cause }}</p></div><span>{% if lane.resets_at %}Goes on {{ lane.resets_at|when }}{% else %}It is not known when it goes on{% endif %}</span></li>{% endfor %}</ul>
+      {% endac_section %}
+    {% endif %}
+    {% if cap.accounts %}
+      {% ac_section "Accounts" id="account-utilization" note="How much of each limit is used." %}
+      {% ac_table "Account|Last 5 hours|Last 7 days|Used up|Routed for|Resets" primary_column="Account" numeric_columns="Last 5 hours|Last 7 days" %}{% for acct in cap.accounts %}<tr{% if acct.is_exhausted %} class="is-danger"{% endif %}>
+        {% ac_cell "Account" code=True %}{{ acct.pass_path }}{% endac_cell %}
+        {% ac_cell "Last 5 hours" %}{{ acct.utilization_5h|default_if_none:"not measured" }}{% endac_cell %}
+        {% ac_cell "Last 7 days" %}{{ acct.utilization_7d|default_if_none:"not measured" }}{% endac_cell %}
+        {% ac_cell "Used up" %}{% if acct.is_exhausted %}{% ac_badge "yes" "danger" %}{% else %}no{% endif %}{% endac_cell %}
+        {% ac_cell "Routed for" %}{{ acct.pinned_scopes|join:", " }}{% endac_cell %}
+        {% ac_cell "Resets" %}{{ acct.earliest_reset|when }}{% endac_cell %}
+      </tr>{% endfor %}{% endac_table %}
+      {% endac_section %}
+    {% endif %}
+    {% if cap.pools %}{% with seats=cap.pools %}<details class="dash-details"><summary>Places for agents</summary>
+      <dl id="run-places" class="dash-facts">
+        <div><dt>Ticket and review places</dt><dd><code>{{ seats.work_occupied }}</code> occupied</dd></div>
+        <div><dt>Loop places</dt><dd><code>{{ seats.loop_occupied }}/{{ seats.loop_places }}</code> occupied</dd></div>
+        <div><dt>Coordinator place</dt><dd><code>{{ seats.coordinator_occupied }}/{{ seats.coordinator_places }}</code> occupied</dd></div>
+      </dl></details>{% endwith %}{% endif %}
+  {% endwith %}
+{% endac_section %}
+
+{% ac_section "Mode" id="health-mode" %}
+  {% if health.mode.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=health.mode.error %}{% endif %}
+  {% include "dash/components/mode.html" with variant="compact" band=health.mode %}
+{% endac_section %}
+
+{% ac_section "Behind the scenes" id="telemetry" %}
+  {% with database=health.database %}<details class="dash-details"{% if database.backup_action or database.maintenance_action %} open{% endif %} data-test="control-database"><summary data-test="control-database-summary">Database</summary><div class="dash-stack">
+    <p id="control-db-backup" data-test="control-database-backup"{% if database.backup_action %} class="is-danger"{% endif %}>
+      {{ database.backup_sentence }}
+      {{ database.backup_action }}
+    </p>
+    <p id="control-db-maintenance" data-test="control-database-maintenance"{% if database.maintenance_action %} class="is-danger"{% endif %}>
+      {{ database.maintenance_sentence }}
+      {{ database.maintenance_action }}
+    </p>
+  </div></details>{% endwith %}
+  {% if telemetry.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=telemetry.error %}{% endif %}
+  {% if telemetry.sources %}<details class="dash-details"><summary>What TeaTree records about itself</summary><div class="dash-stack">
+    <p>When each record was last written. A quiet record alone does not mean that something is wrong.</p>
+    <dl class="dash-facts">{% for row in telemetry.sources %}{% include "dash/components/finding_row.html" with variant="source" %}{% endfor %}</dl>
+  </div></details>{% endif %}
+{% endac_section %}

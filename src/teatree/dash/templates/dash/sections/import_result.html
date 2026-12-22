@@ -1,0 +1,17 @@
+{% load ac_ui %}{% if import_result.rejected %}
+  {% with rejected=import_result.rejected|length|stringformat:"s" %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=rejected|add:" line(s) of the file cannot be used, so nothing was written." %}{% endwith %}
+  {% if import_result.private_backup %}
+    {% include "dash/components/finding_row.html" with variant="notice" tone="danger" text="That file is an --include-private personal backup. Restore it from the CLI: t3 <overlay> config_setting import --input <file> --restore-private." %}
+  {% endif %}
+  <ul class="dash-plain-list">{% for r in import_result.rejected %}<li><code>{{ r.key }}</code>{% if r.scope %} for {{ r.scope }}{% endif %}: {{ r.reason }}</li>{% endfor %}</ul>
+{% else %}
+  <p>{{ import_result.written|length }} setting(s) {% if import_applied %}changed{% else %}would change{% endif %}. {{ import_result.unchanged|length }} have that value already, and {{ import_result.skipped_default|length }} are at their default.</p>
+  {% if changed_sections %}
+    <p>{% if import_applied %}Changed in{% else %}Would change in{% endif %}
+      {% for change in changed_sections %}{{ change.section.label }} ({{ change.count }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
+  {% if import_result.safety_posture_keys and not import_applied %}
+    {% with posture=import_result.safety_posture_keys|length|stringformat:"s" keys=import_result.safety_posture_keys|join:", " %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=posture|add:" safety-posture setting(s) would change: "|add:keys|add:". To import them, type the confirm phrase "|add:confirm_phrase|add:"." %}{% endwith %}
+  {% endif %}
+  <ul class="dash-plain-list">{% for row in import_result.written %}<li><code>{{ row.key }} = {{ row.toml_value }}</code>{% if row.scope %} for {{ row.scope }}{% endif %}{% if row.is_safety_posture %} {% ac_badge "safety-posture" "danger" %}{% endif %}</li>{% endfor %}</ul>
+{% endif %}

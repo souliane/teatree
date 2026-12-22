@@ -1,0 +1,606 @@
+"""Shared worktree cleanup logic used by sync (auto-clean on merge) and workspace commands.
+
+The squash-merge-aware classification this module relies on lives in
+:mod:`teatree.core.worktree.branch_classification` — the single home of both the
+subject pre-filter and the authoritative content gate. This module imports only
+the helpers its own data-loss guards call; every other consumer imports the
+classifier from ``branch_classification`` directly (no back-compat re-export shim).
+The data-loss guards and the worktree-teardown orchestration live here.
+"""
+
+import logging
+import shutil
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from teatree.core.overlay import OverlayBase
+
+from django.core.exceptions import ImproperlyConfigured
+
+from teatree.config import clone_root
+from teatree.core import prek_hook
+from teatree.core.cleanup import ticket_dirs
+from teatree.core.cleanup.cleanup_busy_guards import WorktreeBusyError, checkout_removal_lock, guard_live_worktree
+from teatree.core.cleanup.cleanup_dirt_guard import guard_or_warn_dirty_worktree
+from teatree.core.cleanup.cleanup_orphan_ref import raise_or_reap_orphan_ref
+from teatree.core.cleanup.cleanup_overlay_steps import missing_clone_refusal, remove_overlay_pass_entry
+from teatree.core.cleanup.cleanup_result import CleanupResult, _EffectiveTarget
+from teatree.core.cleanup.removal_proof import RemovalRefusedError, removal_refusal
+from teatree.core.cleanup.unshipped_work import capture_unshipped_work
+from teatree.core.models import Worktree
+from teatree.core.overlay_loader import get_overlay_for_worktree
+from teatree.core.worktree._overlay_teardown import reap_external_resources, run_overlay_cleanup_steps, shared_resources
+from teatree.core.worktree.branch_classification import (
+    _branch_pr_is_merged,
+    _branch_tree_matches_squash,
+    content_equivalence_blockers,
+    effective_default_target,
+    forge_merged_tip_captured,
+)
+from teatree.core.worktree.branch_verdict import branch_is_landed, branch_landed_for_teardown
+from teatree.core.worktree.clone_paths import resolve_clone_path
+from teatree.core.worktree.venue import VenueObservation, observe
+from teatree.core.worktree.worktree_env import compose_project, worktree_pg_connection
+from teatree.core.worktree.worktree_location import resolve_worktree_path
+from teatree.core.worktree.worktree_roots import CheckoutState, probe_checkout
+from teatree.path_helpers import PathHelpers
+from teatree.utils import git
+from teatree.utils.db import drop_db
+from teatree.utils.git_branch import RefPresence, show_ref
+from teatree.utils.git_default_branch import default_branch_or_empty
+from teatree.utils.git_worktree import removal_failure
+from teatree.utils.run import CommandFailedError
+
+__all__ = [
+    "CleanupResult",
+    "WorktreeBusyError",
+    "cleanup_worktree",
+]
+
+logger = logging.getLogger(__name__)
+
+
+_SUBJECT_PREVIEW_LIMIT = 3
+
+# A full git sha is 40 hex chars; below this a "sha" is a fail-closed diagnostic
+# string (e.g. "(git cherry failed …)") surfaced verbatim, not sliced.
+_SHORT_SHA_LEN = 7
+
+
+def _effective_target(repo_main: str, wt_path: str, worktree: Worktree) -> _EffectiveTarget:
+    """Resolve the worktree's actual teardown target from git, falling back to the DB row.
+
+    When ``wt_path`` is a present git worktree, the effective branch is ``git -C
+    <wt_path> rev-parse --abbrev-ref HEAD`` (``DETACHED_HEAD`` when detached); the probe
+    runs against ``HEAD`` in the worktree dir, which exactly reflects what removal would
+    orphan and is immune to a drifted DB slug. When the dir is gone (worktree already
+    removed, DB row lingering) — or the branch read came back empty (a broken worktree
+    git could not resolve) — the only handle left is the DB ``Worktree.branch`` slug,
+    probed in the main clone as the fallback.
+    """
+    effective = git.current_branch(wt_path) if Path(wt_path).is_dir() else ""
+    if effective:
+        detached = effective == git.DETACHED_HEAD
+        return _EffectiveTarget(
+            ref=git.DETACHED_HEAD,
+            probe_repo=wt_path,
+            branch_to_delete=None if detached else effective,
+            label=effective,
+        )
+    return _EffectiveTarget(
+        ref=worktree.branch,
+        probe_repo=repo_main,
+        branch_to_delete=worktree.branch,
+        label=worktree.branch,
+    )
+
+
+def _raise_if_genuinely_ahead(repo_main: str, worktree: Worktree, target: _EffectiveTarget) -> None:
+    """Raise ``RuntimeError`` when the branch carries work not provably on ``origin/main``.
+
+    Operates on ``target`` (the effective branch resolved from git), not the
+    possibly-drifted DB ``Worktree.branch`` slug. The ``origin/main``-relative
+    check needs a named branch reachable from the main clone, so it runs against
+    the main clone using the effective label; a detached HEAD has no named branch
+    and is skipped (the data-loss guard already covered its unpushed commits
+    via the worktree-dir probe).
+
+    **Content-equivalence authorizes the destroy, not subject-match.**
+    :func:`prefilter_branch_commits_by_subject` is a cheap SUBJECT recognizer — it
+    cannot authorize a force-delete, because a genuine un-upstreamed commit whose subject
+    collides with an already-upstreamed subject (a routine ``docs: update skills``)
+    drains into ``squash_merged`` and would falsely empty ``genuinely_ahead``. The
+    AUTHORITATIVE gate is :func:`content_equivalence_blockers` (``git cherry``
+    patch-id + a merge-commit check): an empty blocker list is positive proof every
+    commit's CONTENT is already upstream, so the worktree is safe to remove. It
+    fails CLOSED — any inconclusive git probe reports a blocker and the cleanup is
+    refused.
+
+    Two positive merged-evidence fallbacks override a non-empty blocker list, both
+    confirming the work already shipped despite a patch-id mismatch: the PR's merge
+    commit tree compared against the branch tip (an empty diff means the cumulative
+    content is captured in the squash, typical for post-merge retro commits), and
+    the forge's record that it merged EXACTLY the current tip — a merged PR
+    under the same head-branch name proves only the tip it merged. The error message lists up to
+    ``_SUBJECT_PREVIEW_LIMIT`` blockers so the caller can decide whether to push or
+    abandon.
+
+    **Squash-blindness.** A squash folds N commits into one whose patch-id matches
+    none of them, so ``git cherry`` reports every one as a blocker, and the squash-tree fallback
+    above needs the branch's tree to still equal the target's — which any later commit there
+    defeats, leaving only the forge. :func:`branch_is_landed` answers from git first, ANDing the
+    layered content verdict with present-tense proof that merging the branch would leave the
+    target's tree untouched, so it is ordered between them.
+
+    Deliberately the stricter :func:`branch_is_landed`, not the :func:`branch_landed_for_teardown`
+    the other three destroy sites read: the only branches the wider one adds are
+    ``redundant and forge-merged-at-tip``, which :func:`forge_merged_tip_captured` below already takes.
+    """
+    branch = target.branch_to_delete
+    if branch is None:
+        # Detached HEAD: no named branch to classify against the default. The
+        # unpushed guard already probed HEAD in the worktree dir, so any
+        # work-to-lose was caught there.
+        return
+    # Resolve the repo's REAL default (master/develop repos are not measured
+    # against an origin/main they do not have) and probe with the STRICT twin so
+    # a git failure cannot masquerade as "no unsynced commits". On a probe
+    # FAILURE do NOT early-return — fall through to the fail-closed content gate
+    # (``content_equivalence_blockers`` itself reports a blocker on any git error,
+    # so an inconclusive probe REFUSES the destroy rather than skipping the gate).
+    default_target = effective_default_target(repo_main)
+    try:
+        has_unsynced = bool(git.unsynced_commits(repo_main, branch, default_target))
+    except CommandFailedError:
+        has_unsynced = True
+    if not has_unsynced:
+        return
+    blockers = content_equivalence_blockers(repo_main, branch, default_target)
+    if not blockers:
+        return
+    if _branch_tree_matches_squash(repo_main, branch):
+        return
+    if branch_is_landed(repo_main, branch, default_target):
+        return
+    if forge_merged_tip_captured(repo_main, branch):
+        return
+    preview = blockers[:_SUBJECT_PREVIEW_LIMIT]
+    listed = ", ".join(sha[:_SHORT_SHA_LEN] if len(sha) >= _SHORT_SHA_LEN else sha for sha in preview)
+    if len(blockers) > _SUBJECT_PREVIEW_LIMIT:
+        listed += ", …"
+    msg = (
+        f"{worktree.repo_path} ({target.label}): "
+        f"refused cleanup — {len(blockers)} commit(s) not provably on origin/main "
+        f"(content not upstream): {listed}. "
+        "Push them to a new branch or use an explicit discard action."
+    )
+    raise RuntimeError(msg)
+
+
+def _remote_tracking_ref_exists(repo: str, branch: str) -> bool:
+    """Whether ``refs/remotes/origin/<branch>`` is present in ``repo``.
+
+    A forge squash-merge deletes the source ref remotely but leaves a STALE local
+    tracking ref until ``fetch --prune`` removes it, so sampling this BEFORE the
+    fetch is the forge-CLI-free proof the branch was once pushed.
+    """
+    return git.check(repo=repo, args=["show-ref", "--verify", "--quiet", f"refs/remotes/origin/{branch}"])
+
+
+def _ref_tree_matches_default(repo: str, ref: str) -> bool:
+    """Return ``True`` when ``ref``'s tree is identical to ``origin/<default>``.
+
+    A squash-merge copies the source tree verbatim onto the default branch, so
+    ``git diff --quiet ref origin/<default>`` exits 0 when the content is already
+    there. This is a NECESSARY but NOT SUFFICIENT signal for "safe to delete":
+    a never-pushed local-only branch whose work was fully reverted in a later
+    commit has the same matching tree yet exists on no remote, so deleting it
+    would destroy the only copy. Tree equality must therefore be confirmed only
+    in conjunction with positive merged-evidence — see
+    :func:`_ref_captured_by_merge`.
+
+    **Fails open.** Any error (invalid ``ref``, missing ``origin/<default>``,
+    corrupt repo) returns ``False`` so the merged-evidence gate above it keeps
+    the fail-closed posture of the data-loss guard.
+    """
+    if not (default := default_branch_or_empty(repo)):
+        return False
+    return git.check(repo=repo, args=["diff", "--quiet", ref, f"origin/{default}"])
+
+
+def _ref_captured_by_merge(repo: str, ref: str, branch: str | None, *, remote_ref_was_present: bool) -> bool:
+    """Whether ``ref`` is safe to delete because its work was MERGED.
+
+    After a squash-merge the source branch's commits are absent from every
+    remote (the squash is a new SHA; the source ref was deleted), so
+    ``commits_absent_from_all_remotes`` reports the branch as "on NO remote"
+    even though the content shipped. Distinguishing that safe case from a
+    genuinely local-only branch (never pushed anywhere) requires POSITIVE
+    evidence the work was integrated — tree equality alone is a false positive,
+    because a fully-reverted local branch has the same matching tree.
+
+    Two positive merged signals are accepted, either of which AND a matching tree
+    permits deletion. ``remote_ref_was_present`` means the local
+    ``refs/remotes/origin/<branch>`` tracking ref existed before this run's
+    fetch/prune: a forge squash-merge deletes the source ref remotely but leaves a
+    stale tracking ref locally until the prune, so its prior presence proves the
+    branch was once pushed (the squash-merge scenario), which a never-pushed branch
+    never produces. :func:`_branch_pr_is_merged` is the forge's canonical report
+    that the branch's PR/MR merged.
+
+    With NO merged-evidence the branch is kept regardless of tree equality: a
+    local-only branch whose tree matches the default branch must never be deleted.
+
+    **Tree equality is not the only accepted proof.** The ``--not --remotes`` probe that
+    routes callers here fires by construction on every squash-merged branch (the forge
+    deleted the source ref, so the SHAs are on no remote), and a base that has since
+    moved on no longer equals the tip's tree. When the tree check cannot confirm, the
+    verdict falls through to the full landed ladder (:func:`branch_redundancy` —
+    patch-id, synthetic-squash, ancestor, blob content, and the forge's merge record at
+    the exact tip), every rung of which fails CLOSED.
+
+    **The git-local rungs alone do not authorise the delete.** They read a patch's PRIOR
+    appearance on the target, which a later commit over the same region does not erase —
+    so on their own they would clear a branch on NO remote whose content will not merge
+    clean, which is the only copy of it. :func:`branch_landed_for_teardown` ANDs them
+    with present-tense presence, and a target that re-edited the branch's own region
+    therefore reads NOT landed: the worktree is KEPT — recover it with ``workspace
+    salvage``, or use an explicit discard action. The forge's record at the exact tip
+    still stands alone there, so the reclaim is unaffected.
+    """
+    if (
+        remote_ref_was_present or (branch is not None and _branch_pr_is_merged(repo, branch))
+    ) and _ref_tree_matches_default(repo, ref):
+        return True
+    if branch is None:
+        return False
+    return branch_landed_for_teardown(repo, branch, effective_default_target(repo))
+
+
+def _raise_if_unpushed(repo_main: str, worktree: Worktree, target: _EffectiveTarget) -> None:
+    """Raise ``RuntimeError`` when the worktree's tip has commits on NO remote ref.
+
+    The data-loss guard. The lifecycle FSM can read a teardown-eligible state
+    (MERGED / shipped) while the branch was never actually pushed — async ship
+    never drained. Removing the git worktree then destroys those
+    commits irrecoverably once refs are pruned or ``git gc`` runs.
+
+    Probes ``target`` (the effective branch/HEAD resolved from git), not the
+    possibly-drifted DB ``Worktree.branch`` slug. When the worktree dir is
+    present it probes ``HEAD`` in the worktree dir itself — robust to DB drift
+    AND detached HEAD, and reflecting exactly what removal would orphan; when the
+    dir is gone it falls back to probing the slug in the main clone.
+
+    This is intentionally distinct from :func:`_raise_if_genuinely_ahead`
+    (squash-merge-aware, ``origin/main``-relative cleanup hygiene). A branch
+    pushed to its own remote tracking ref but not yet merged to main is SAFE
+    here — the work survives on the remote. Only commits absent from every
+    ``refs/remotes/*`` block teardown. The error names the branch, the count,
+    and up to ``_SUBJECT_PREVIEW_LIMIT`` short SHAs so the loss is loud.
+
+    **Fails closed, with a branch-ref-gone reap path.** If the probe errors
+    (``CommandFailedError``) the named ref is gone — a forge post-merge branch
+    deletion leaves the worktree's HEAD a dangling symref, so ``git log HEAD
+    --not --remotes`` exits 128. Branch-ref-gone is itself the post-merge-delete
+    signal: before refusing, :func:`raise_or_reap_orphan_ref` (via
+    :func:`classify_orphan_ref`) recovers the worktree's last HEAD SHA from its
+    per-worktree reflog and reaps only when that SHA is POSITIVELY contained in a
+    remote. HEAD on no remote (genuinely-unsynced
+    local work), an unrecoverable HEAD, or any error keeps the refusal — the probe
+    failure never reaps on uncertainty, only on positive proof the work shipped.
+
+    **Merged override.** A squash-merge creates a new SHA on the
+    default branch and deletes the source ref, so the branch's own commits are
+    absent from every remote even though the work shipped. Before refusing, two
+    positive merged signals are consulted via :func:`_ref_captured_by_merge`: the
+    forge is asked (by the named branch) whether its PR is merged, and the local
+    ``origin/<branch>`` tracking ref's presence is sampled BEFORE the fetch (a
+    forge squash-merge leaves a stale tracking ref locally until the fetch prunes
+    it). Either signal AND a matching tree lets teardown proceed.
+
+    **Data-loss safety.** Tree equality is NEVER a standalone override: a
+    never-pushed local-only branch whose work was reverted has the same matching
+    tree, so without one of the positive merged signals the branch is kept. The
+    check fails safe to skip — only positive merged-evidence overrides; any
+    uncertainty keeps the refusal.
+
+    **Squash-blindness.** Both signals above need the branch's tree to still equal
+    the default branch's, so ANY later commit there defeats them and the worktree becomes
+    permanently unreclaimable. The drift-tolerant fallback — would merging this branch change
+    the target at all, ANDed with the layered content verdict — is the LAST rung of
+    :func:`_ref_captured_by_merge` itself, which is why there is no second accept here: that
+    rung is :func:`branch_landed_for_teardown` (``redundant and (present or
+    forge-merged-tip)``), whose accept set strictly contains :func:`branch_is_landed`'s
+    (``present and redundant``), so a trailing ``branch_is_landed`` check could never fire.
+    """
+    # Sample the stale tracking ref BEFORE the refresh prunes it; refresh first so
+    # "on a remote" is read against the remotes as they are now.
+    remote_ref_was_present = target.branch_to_delete is not None and _remote_tracking_ref_exists(
+        repo_main, target.branch_to_delete
+    )
+    if not git.fetch_all_prune(repo_main):
+        msg = (
+            f"{worktree.repo_path} ({target.label}): refused teardown — the remotes of {repo_main} did not "
+            f"answer, so whether its commits are pushed is unknown. Run `git -C {repo_main} fetch --all` "
+            "and retry once it succeeds."
+        )
+        raise RuntimeError(msg)
+    try:
+        unpushed = git.commits_absent_from_all_remotes(target.probe_repo, target.ref)
+    except CommandFailedError as exc:
+        raise_or_reap_orphan_ref(worktree, target, exc)
+        return
+    if not unpushed:
+        return
+    if _ref_captured_by_merge(
+        target.probe_repo,
+        target.ref,
+        target.branch_to_delete,
+        remote_ref_was_present=remote_ref_was_present,
+    ):
+        return
+    preview = unpushed[:_SUBJECT_PREVIEW_LIMIT]
+    shas = ", ".join(preview)
+    if len(unpushed) > _SUBJECT_PREVIEW_LIMIT:
+        shas += ", …"
+    msg = (
+        f"{worktree.repo_path} ({target.label}): "
+        f"refused teardown — {len(unpushed)} commit(s) on NO remote (data loss): "
+        f"{shas}. Push the branch before retrying."
+    )
+    raise RuntimeError(msg)
+
+
+def _run_data_loss_guards(
+    repo_main: Path,
+    worktree: Worktree,
+    target: _EffectiveTarget,
+    *,
+    force: bool,
+    strict_hygiene: bool,
+) -> None:
+    """Run the unpushed guard + optional origin/main hygiene gate, raising to refuse.
+
+    Hoisted ahead of every DESTRUCTIVE teardown step (``docker_compose_down``
+    with ``remove_volumes=True``, overlay cleanup, git worktree removal): a
+    refused teardown must raise BEFORE anything is destroyed, else a "kept"
+    worktree is left with its per-worktree Postgres volume and overlay resources
+    already gone — a partially-destroyed worktree the operator asked to keep.
+
+    ``force`` bypasses these legacy guards, but not the shared removal proof.
+
+    ``target`` is the git-resolved effective target, computed ONCE by
+    :func:`cleanup_worktree` and threaded through every guard + the removal step
+    so the teardown probes the same branch/HEAD the dirty-worktree guard
+    and ``git worktree remove`` do — no per-call re-resolution (a TOCTOU window +
+    redundant ``git`` subprocesses).
+
+    The data-loss guard is the seam every Worktree-row-driven teardown
+    caller funnels through (execute_teardown / WorktreeTeardown,
+    WorktreeTeardownRunner, clean-merged, clean-all, sync-backend merge cleanup,
+    abandon); it blocks removal of commits that exist on no remote at all. The
+    squash-merge-aware origin/main hygiene gate is stricter — it also blocks
+    pushed-but-unmerged branches; sync backends and interactive clean-all want
+    it, the automated FSM teardown path passes ``strict_hygiene=False``.
+
+    ``_workspace.cleanup._prune_squash_merged`` also runs the shared removal
+    proof before deleting a linked checkout.
+    """
+    if force:
+        return
+    _raise_if_unpushed(str(repo_main), worktree, target)
+    if strict_hygiene:
+        _raise_if_genuinely_ahead(str(repo_main), worktree, target)
+
+
+def _unproven_branch_reason(repo_main: Path, worktree: Worktree, target: _EffectiveTarget) -> str:
+    if show_ref(str(repo_main), f"refs/heads/{worktree.branch}") is RefPresence.ABSENT:
+        return ""
+    if not git.fetch_all_prune(str(repo_main)):
+        return "the remote refs could not be refreshed, so whether it is pushed is unknown"
+    try:
+        _run_data_loss_guards(repo_main, worktree, target, force=False, strict_hygiene=False)
+    except RuntimeError as exc:
+        return str(exc)
+    return ""
+
+
+def _remove_git_worktree(repo_main: Path, wt_path: str, target: _EffectiveTarget) -> tuple[bool, list[str]]:
+    """Remove the git worktree + branch, returning whether ``git worktree remove`` failed and any errors.
+
+    The error list is empty on success. The source repo missing (a removal that
+    failed), the git worktree remove failing, or the branch delete failing each yield one entry. Failures
+    are surfaced (not raised) so unrelated cleanup steps still run. The data-loss
+    guards (:func:`_run_data_loss_guards`) already ran ahead of this step, so
+    removal is unconditional here.
+
+    ``target`` is the git-resolved effective target computed ONCE by
+    :func:`cleanup_worktree` and shared with the guards. ``Worktree.branch``
+    (the DB slug) can drift from the branch actually checked out in the worktree;
+    trusting it makes ``branch -D`` no-op on a phantom slug, leaving the real
+    branch dangling after its worktree is removed — so the removal deletes the
+    branch ``target`` resolved, not the slug.
+    """
+    if observe(repo_main) is not VenueObservation.PRESENT:
+        return True, [f"source repo missing at {repo_main}"]
+    errors: list[str] = []
+    remove_failed = not git.worktree_remove(str(repo_main), wt_path)
+    if remove_failed:
+        errors.append(removal_failure(str(repo_main), wt_path))
+    # Delete the REAL checked-out branch, not the possibly-phantom DB slug. A
+    # detached HEAD has no branch to delete (``branch_to_delete is None``).
+    if target.branch_to_delete is not None and not git.branch_delete(str(repo_main), target.branch_to_delete):
+        errors.append(f"git branch -D failed for {target.branch_to_delete}")
+    # Best-effort, per-step isolated: a benign hook-cleanup raise (e.g. a
+    # vanished path/CWD mid-teardown) is surfaced — never propagated past
+    # this step, which would skip the DB drop, ``Worktree`` row delete and reap
+    # ordered after it in ``cleanup_worktree``.
+    try:
+        prek_hook.remove_stale_hooks(str(repo_main), wt_path)
+    except OSError as exc:
+        errors.append(f"stale prek hook cleanup failed for {wt_path}: {exc}")
+    return remove_failed, errors
+
+
+def _resolve_overlay_or_none(worktree: Worktree) -> "OverlayBase | None":
+    """Resolve the worktree's overlay, or ``None`` when it is no longer registered.
+
+    A worktree whose ``overlay`` is absent from the registry (a foreign overlay not
+    installed here, or one since uninstalled/renamed) makes ``get_overlay_for_worktree``
+    raise ``ImproperlyConfigured``. Returning ``None`` lets :func:`cleanup_worktree` run
+    the overlay-agnostic teardown with the data-loss guards intact, skipping only the
+    overlay-specific steps.
+    """
+    try:
+        return get_overlay_for_worktree(worktree)
+    except ImproperlyConfigured as exc:
+        logger.warning(
+            "cleanup_worktree: overlay %r unavailable for %s (%s) — overlay-free teardown",
+            worktree.overlay,
+            worktree.repo_path,
+            exc,
+        )
+        return None
+
+
+def _drop_worktree_db(overlay: "OverlayBase | None", worktree: Worktree, step_errors: list[str]) -> None:
+    """Drop the worktree's database, surfacing (never raising) any failure.
+
+    An unregistered overlay can't resolve a custom PG role/host, so fall back to
+    the bare ``drop_db`` defaults (postgres/localhost). Best-effort: a failure is
+    recorded, never fatal.
+    """
+    if not worktree.db_name:
+        return
+    conn = worktree_pg_connection(worktree, overlay=overlay) if overlay is not None else ("", "", {})
+    db_user, db_host, db_env = conn
+    try:
+        drop_db(worktree.db_name, user=db_user, host=db_host, env=db_env or None)
+    except Exception as exc:
+        logger.exception("dropdb failed for %s (%s)", worktree.db_name, worktree.repo_path)
+        step_errors.append(f"dropdb failed for {worktree.db_name}: {exc}")
+
+
+def cleanup_worktree(
+    worktree: Worktree,
+    *,
+    force: bool = False,
+    strict_hygiene: bool = True,
+    respect_liveness: bool = True,
+    discard_unshipped_work: bool = False,
+) -> CleanupResult:
+    """Remove a single worktree: git worktree, branch, DB, overlay cleanup.
+
+    Deletes the Worktree record from the database and returns a
+    :class:`CleanupResult`. Individual teardown-step failures are captured into
+    ``result.errors`` and the remaining steps still run — collect-and-surface,
+    never crash mid-teardown leaving other resources orphaned. The caller
+    routes ``result.errors`` to its visible channel (``SyncResult.errors`` for
+    sync backends, runner detail for runners).
+
+    ``force=True`` bypasses legacy liveness and hygiene checks, never the shared
+    shipped-work proof; ``discard_unshipped_work=True`` (an explicit operator abandon)
+    does not skip it either, so a checkout the proof cannot clear stays on disk —
+    except a dir git proves is no checkout, which only its row can be released from.
+
+    Data-loss guard (always on): raises ``RuntimeError`` when the branch
+    has commits on NO remote ref — removing the worktree would destroy them
+    irrecoverably.
+
+    Hygiene gate (``strict_hygiene``, default on): additionally raises when the
+    branch is genuinely ahead of ``origin/main`` and not squash-merged — see
+    :func:`_raise_if_genuinely_ahead`. Sync backends and interactive
+    ``clean-all`` keep it on; the FSM teardown path passes ``strict_hygiene=False``.
+
+    Dirty-worktree guard (always on — fail-closed): a worktree with uncommitted
+    changes is KEPT — ``RuntimeError`` is raised before any destructive step
+    rather than reaping it — see
+    :func:`~teatree.core.cleanup.cleanup_dirt_guard.guard_or_warn_dirty_worktree`.
+    Uncommitted edits are on no remote, so an unattended teardown (sync-backend
+    "Done" cleanup, FSM teardown) must never wipe them; ``force=True`` (the
+    proven-redundant reaper / explicit abandon) overrides the guard.
+
+    The unshipped-work capture precedes the refusal, preserving an observation
+    even when the checkout remains in place.
+
+    Liveness guard (``respect_liveness``, default on): OPPORTUNISTIC
+    reapers KEEP a worktree under live work (raising :class:`WorktreeBusyError`)
+    — see :func:`guard_live_worktree`. FSM teardown passes
+    ``respect_liveness=False``; ``force=True`` bypasses it.
+
+    Overlay: before anything is removed every commit must be on a branch or tag the remote returns now or be landed
+    on the default branch, every changed or ignored file must be shipped or regenerable, and no merge request may be
+    open for the branch. Automatic sweeps also keep fresh in-flight checkouts; explicit teardown does not apply that
+    sweep policy. `force` bypasses the vendored liveness, dirty-worktree, and commit guards; the overlay proof still
+    keeps every unshipped index or working-file change, commit, or open merge request.
+    """
+    guard_live_worktree(worktree, respect_liveness=respect_liveness, force=force)
+    workspace = clone_root()
+    wt_path = resolve_worktree_path(workspace, worktree)
+    with checkout_removal_lock(Path(wt_path), worktree):
+        guard_live_worktree(worktree, respect_liveness=respect_liveness, force=force, checkout=Path(wt_path))
+        overlay = _resolve_overlay_or_none(worktree)
+        repo_main = resolve_clone_path(workspace, worktree) or workspace / worktree.repo_path
+        if (clone_seen := observe(repo_main)) is not VenueObservation.PRESENT:
+            raise RemovalRefusedError(missing_clone_refusal(worktree, repo_main, clone_seen))
+
+        # Refuse-before-destroy: the dirty-worktree guard and the git
+        # data-loss guards run BEFORE any destructive step (docker volume removal,
+        # overlay cleanup, git worktree removal). A refused teardown must leave the
+        # worktree fully intact — a guard that fired only after `docker compose down
+        # --volumes` would have already deleted the per-worktree Postgres volume of a
+        # worktree it then "kept". Both probe the SAME git-resolved effective target
+        # (immune to a drifted DB slug, aware of a dangling post-merge HEAD).
+        target = _effective_target(str(repo_main), wt_path, worktree)
+        # Ahead of the guards, so it also covers the ``discard_unshipped_work`` hard-delete
+        # they do not protect — the one path where unshipped work leaves no trace.
+        capture_unshipped_work(Path(wt_path), branch=worktree.branch, overlay=worktree.overlay)
+        guard_or_warn_dirty_worktree(worktree, wt_path, target, force=force)
+        _run_data_loss_guards(repo_main, worktree, target, force=force, strict_hygiene=strict_hygiene)
+        dead_dir = (
+            discard_unshipped_work and probe_checkout(Path(wt_path), clone=repo_main) is CheckoutState.NOT_A_CHECKOUT
+        )
+        if not dead_dir and (refusal := removal_refusal(Path(wt_path), clone=repo_main, row=worktree)):
+            raise RemovalRefusedError(refusal)
+        kept_branch_note = ""
+        if dead_dir and (unproven := _unproven_branch_reason(repo_main, worktree, target)):
+            kept_branch_note = f"; branch '{worktree.branch}' not deleted: {unproven}"
+            target = replace(target, branch_to_delete=None)
+
+        compose_shared, db_shared, pass_shared = shared_resources(worktree)
+
+        # Stop the docker compose project so containers don't leak when this path is
+        # reached outside the WorktreeTeardownRunner — the FSM teardown,
+        # `clean-all`, and sync backends all funnel through here. The done-wipe owns
+        # the worktree's docker resources, so it removes the VOLUMES too (a reaped
+        # worktree's volumes are a slow disk leak). Idempotent: down on a project with
+        # no containers is a no-op.
+        from teatree.core.runners.worktree_start import docker_compose_down
+
+        if not compose_shared:
+            docker_compose_down(compose_project(worktree), remove_volumes=True)
+
+        step_errors: list[str] = []
+        run_overlay_cleanup_steps(overlay, worktree, step_errors)
+
+        remove_failed, removal_errors = _remove_git_worktree(repo_main, wt_path, target)
+        step_errors.extend(removal_errors)
+        # A live `t3 browser` keeper exits once its session directory is gone.
+        shutil.rmtree(PathHelpers.browser_session_dir(Path(wt_path)), ignore_errors=True)
+
+        if not db_shared:
+            _drop_worktree_db(overlay, worktree, step_errors)
+        if not (pass_shared or db_shared or compose_shared):
+            remove_overlay_pass_entry(overlay, worktree, step_errors)
+
+        label = f"Cleaned: {worktree.repo_path} ({worktree.branch}){kept_branch_note}"
+        if overlay is not None and not (compose_shared or db_shared):
+            label += reap_external_resources(overlay, worktree, step_errors)
+
+        if remove_failed and not dead_dir and Path(wt_path).is_dir():
+            return CleanupResult(label=f"{label}; row kept: the checkout is still on disk", errors=step_errors)
+        worktree.delete()
+        ticket_dirs.remove_finished(Path(wt_path), overlay=worktree.overlay or None, ticket_id=worktree.ticket_id)
+        return CleanupResult(label=label, errors=step_errors)

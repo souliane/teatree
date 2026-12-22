@@ -1,0 +1,202 @@
+# The MCP server: tools for the plugin, served from the factory's database and secrets.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: teatree
+        app.kubernetes.io/component: mcp
+    spec:
+      serviceAccountName: mcp
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's own account by number (teatree.deploy_layout.IMAGE_UID), so the kubelet can tell it is not root.
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        # The pod's group owns its secret files and sockets; every container reads them through it.
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: teatree
+                  app.kubernetes.io/component: admin
+      initContainers:
+        - name: wait-for-init
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: wait-for-init
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+              readOnly: true
+      containers:
+        - name: mcp
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: mcp
+            # Runs write the checkouts this pod sees, so its git is the guarded one, as the worker's is.
+            - name: PATH
+              value: /src/deploy/image/priv-bin:/opt/factory/venv/bin:/opt/factory/clis/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/factory/.local/bin
+            - name: GIT_CONFIG_COUNT
+              value: "2"
+            - name: GIT_CONFIG_KEY_0
+              value: core.fsmonitor
+            - name: GIT_CONFIG_VALUE_0
+              value: "false"
+            - name: GIT_CONFIG_KEY_1
+              value: core.hooksPath
+            - name: GIT_CONFIG_VALUE_1
+              value: /usr/local/share/factory-git-guard/hooks
+          ports:
+            - name: mcp
+              containerPort: 8765
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+            - name: control-db
+              mountPath: /var/lib/teatree/control-db
+            - name: secrets-mcp
+              mountPath: /run/factory-secrets
+              readOnly: true
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: home
+        - name: control-db
+          persistentVolumeClaim:
+            claimName: control-db
+        # The secrets this role reads (teatree.secret_store.secret_mounts), one file per id; any may be absent.
+        - name: secrets-mcp
+          projected:
+            # Each file root:1001, mode 0440 (288): readable by the pod's group, by no one else.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-secrets
+                  optional: true
+                  items:
+                    - key: factory-control-db-url
+                      path: factory-control-db-url
+                    - key: factory-github-bot-token
+                      path: factory-github-bot-token
+                    - key: factory-gitlab-bot-token
+                      path: factory-gitlab-bot-token
+                    - key: factory-notion-token
+                      path: factory-notion-token
+                    - key: factory-outlook-client-id
+                      path: factory-outlook-client-id
+                    - key: factory-outlook-client-secret
+                      path: factory-outlook-client-secret
+                    - key: factory-outlook-tenant-id
+                      path: factory-outlook-tenant-id
+                    - key: factory-sentry-token
+                      path: factory-sentry-token
+                    - key: factory-slack-app-token
+                      path: factory-slack-app-token
+                    - key: factory-slack-bot-token
+                      path: factory-slack-bot-token
+              - secret:
+                  name: factory-personal-microsoft
+                  optional: true
+              - secret:
+                  name: factory-personal-notion
+                  optional: true
+              - secret:
+                  name: factory-personal-gitlab-consent
+                  optional: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp
+  labels:
+    app.kubernetes.io/name: teatree
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: mcp
+spec:
+  selector:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: mcp
+  ports:
+    - name: mcp
+      port: 8765
+      targetPort: mcp
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: mcp
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8765

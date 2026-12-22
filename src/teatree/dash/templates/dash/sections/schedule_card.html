@@ -1,0 +1,25 @@
+{% load ac_ui dash_format %}{% url "dash:schedule_rename" as rename_url %}{% url "dash:schedule_delete" as delete_url %}{% url "dash:schedule_slot_delete" as slot_delete_url %}{% url "dash:schedule_slot" as slot_url %}{% if schedule.slots %}<ul class="dash-list" data-ui-local="row-list" id="slots-{{ schedule.name }}">{% for slot in schedule.slots %}<li>
+  <div class="dash-list-main"><strong>{{ slot.preset_name|preset_title }}</strong><p class="dash-note">{{ slot.days_label }}, from {{ slot.start_time }}</p></div>
+  {% ac_button "Remove" kind="ghost" size="sm" aria_label=slot.days_label|add:" from "|add:slot.start_time|add:": remove" confirm="Remove this time from "|add:schedule.name|add:"?" post=slot_delete_url hidden_schedule=schedule.name hidden_slot_id=slot.slot_id hx_target="#presets-body" hx_swap="morph:innerHTML" %}
+</li>{% endfor %}</ul>{% else %}<p>No time is set in this schedule, so it chooses nothing.</p>{% endif %}
+<p class="dash-note">Times are in {{ schedule.timezone_label }}.</p>
+<details class="dash-details"><summary>Add a time</summary>
+{% ac_form action=slot_url hx_post=slot_url hx_target="#presets-body" hx_swap="morph:innerHTML" hidden_schedule=schedule.name %}
+  {% ac_filter_chips "Days" name="days" options=editor.weekdays %}
+  {% ac_field "Slot start time" name="start_time" type="time" id="slot-start-"|add:schedule.name required=True %}
+  {% ac_field "Slot preset" name="preset" options=editor.preset_choices id="slot-preset-"|add:schedule.name required=True %}
+  <div>{% ac_button "Add slot" kind="primary" type="submit" %}</div>
+{% endac_form %}</details>
+<details class="dash-details"><summary>Rename or delete this schedule</summary><div class="dash-stack">
+{% ac_form action=rename_url hx_post=rename_url hx_target="#presets-body" hx_swap="morph:innerHTML" hidden_schedule=schedule.name %}
+  {% ac_field "New name for "|add:schedule.name name="new_name" value=schedule.name id="rename-"|add:schedule.name required=True maxlength=64 %}
+  <div>{% ac_button "Rename schedule" type="submit" %}</div>
+{% endac_form %}
+{% ac_form action=delete_url hx_post=delete_url hx_target="#presets-body" hx_swap="morph:innerHTML" hidden_schedule=schedule.name %}
+  {% if schedule.active %}
+    <p>Cannot delete the active schedule. Select another calendar first.</p>
+  {% else %}
+    {% if schedule.delete_phrase %}{% ac_field "Type "|add:schedule.delete_phrase|add:" to confirm" name="confirm" id="delete-"|add:schedule.name placeholder=schedule.delete_phrase required=True hint="Ships by default." %}{% endif %}
+    <div>{% ac_button "Delete schedule" kind="danger-outline" type="submit" confirm="Delete the schedule "|add:schedule.name|add:"?" %}</div>
+  {% endif %}
+{% endac_form %}</div></details>

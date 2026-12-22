@@ -1,0 +1,45 @@
+"""Cycle-time measurement — per-phase duration, lead time, and the aggregate.
+
+The public surface every reader (dashboard, tests, future CLI) uses. Durations come
+from :class:`~teatree.core.models.transition.TicketTransition` deltas and from
+``Task.admitted_at``; ``TaskAttempt.started_at`` is never a start time — it is stamped
+at insert, and the insert happens at agent completion.
+"""
+
+from teatree.core.cycle_time.distribution import percentile
+from teatree.core.cycle_time.pull_request_flow import (
+    OpenPullRequestAge,
+    merged_pull_request_seconds,
+    open_pull_requests,
+    phase_gap_seconds,
+)
+from teatree.core.cycle_time.spans import PhaseSpan, spans_for_tickets
+from teatree.core.cycle_time.timeline import PhaseSegment, TicketTimeline, build_ticket_timeline, build_ticket_timelines
+from teatree.core.cycle_time.waits import (
+    WAIT_CAUSES,
+    WAIT_LABELS,
+    MergeWaitBreakdown,
+    WaitBlock,
+    WaitCause,
+    build_merge_wait_breakdowns,
+)
+
+__all__ = [
+    "WAIT_CAUSES",
+    "WAIT_LABELS",
+    "MergeWaitBreakdown",
+    "OpenPullRequestAge",
+    "PhaseSegment",
+    "PhaseSpan",
+    "TicketTimeline",
+    "WaitBlock",
+    "WaitCause",
+    "build_merge_wait_breakdowns",
+    "build_ticket_timeline",
+    "build_ticket_timelines",
+    "merged_pull_request_seconds",
+    "open_pull_requests",
+    "percentile",
+    "phase_gap_seconds",
+    "spans_for_tickets",
+]

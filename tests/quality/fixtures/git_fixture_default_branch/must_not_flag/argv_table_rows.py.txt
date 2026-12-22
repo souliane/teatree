@@ -1,0 +1,12 @@
+import pytest
+
+# Argv rows a classifier reads: data, never run, so a bare ``git init`` row is not a fixture.
+KNOWN = (
+    ["git", "init"],
+    ["git", "status"],
+)
+
+
+@pytest.mark.parametrize("argv", [["git", "init", "--template=/tmp/t"], ["git", "commit", "-m", "x"]])
+def test_classifies(argv):
+    assert argv

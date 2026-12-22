@@ -1,0 +1,19 @@
+{% load ac_ui dash_format %}{% for group in editor.behaviour %}
+  {% ac_section group.section.label %}
+    <ul class="dash-list" data-ui-local="row-list">{% for s in group.settings %}{% if not s.is_secret %}{% include "dash/components/setting_row.html" with variant="behaviour" section_href=group.section.nav_href %}{% endif %}{% endfor %}</ul>
+  {% endac_section %}
+{% endfor %}
+{% ac_section "Behind the scenes" id="behaviour-setup" %}
+  <details class="dash-details" id="behaviour-deployment"><summary>How this TeaTree was installed</summary>
+  {% if deployment %}
+    <dl class="dash-facts">{% for reading in deployment %}
+      <div><dt title="{{ reading.name }}">{{ reading.name|setting_label }}</dt><dd>{{ reading.shown }}</dd></div>
+    {% endfor %}</dl>
+  {% else %}<p>This could not be read.</p>{% endif %}</details>
+  <details class="dash-details" id="behaviour-admission"><summary>Which loops would start now</summary>
+  {% if admission is None %}<p>This could not be read.</p>{% elif admission %}
+    <dl class="dash-facts">{% for name, reason in admission.items %}
+      <div><dt title="{{ name }}">{{ name|loop_title }}</dt><dd>{% if reason %}Not now: {{ reason }}{% else %}Would start{% endif %}</dd></div>
+    {% endfor %}</dl>
+  {% else %}<p>There is no loop yet.</p>{% endif %}</details>
+{% endac_section %}

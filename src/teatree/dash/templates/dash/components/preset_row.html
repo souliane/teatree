@@ -1,0 +1,26 @@
+{% load ac_ui dash_format %}{% if variant == "line" %}<p data-component="preset_row" data-object="preset" data-variant="line">The preset <strong>{{ line.name|preset_title }}</strong>{% if line.until %} until {{ line.until|when }}{% endif %}{% if line.layer == "override" %}, chosen by hand{% if line.since %} {{ line.since|ago }}{% endif %}{% if line.reason %} ({{ line.reason }}){% endif %}{% elif line.layer == "schedule" %}, as the schedule says{% endif %}. {{ line.name|preset_sentence }}{% if link %} <a href="{% url 'dash:presets' %}">See the schedule</a>{% endif %}</p>{% elif variant == "full" %}{% url "dash:preset_meta" as meta_url %}{% url "dash:preset_rename" as rename_url %}{% url "dash:preset_delete" as delete_url %}
+<div data-component="preset_row" data-object="preset" data-variant="full">
+  <div class="dash-stack" id="preset-card">
+  <p>{{ preset.name|preset_sentence:preset.description }}{% if preset.active %} It runs now.{% endif %}</p>
+  <ul class="dash-list" data-ui-local="row-list" aria-label="Loops in {{ preset.name|preset_title }}">{% for row, cell in editor.switches %}{% include "dash/components/loop_row.html" with variant="switch" %}{% endfor %}</ul>
+  <details class="dash-details"><summary>Describe, rename or delete this preset</summary><div class="dash-stack">
+  {% ac_form action=meta_url hx_post=meta_url hx_target="#presets-body" hx_swap="morph:innerHTML" hidden_preset=preset.name %}
+    {% ac_field "Preset description" name="description" value=preset.description id="preset-description" height=3 data_test="preset-description" %}
+    {% ac_button "Save description" kind="primary" type="submit" data_test="preset-save-description" %}
+  {% endac_form %}
+  {% ac_form action=rename_url hx_post=rename_url hx_target="#presets-body" hx_swap="morph:innerHTML" hidden_preset=preset.name %}
+    {% ac_field "New preset name" name="new_name" value=preset.name id="preset-new-name" required=True hint="Every reference to this preset moves with the rename." %}
+    {% ac_button "Rename" type="submit" %}
+  {% endac_form %}
+  {% ac_form action=delete_url hx_post=delete_url hx_target="#presets-body" hx_swap="morph:innerHTML" hidden_preset=preset.name %}
+    {% if preset.referrers.blocks_delete %}
+      <p>Cannot delete — {{ preset.referrers.summary }}.</p>
+    {% else %}
+      {% if preset.delete_phrase %}{% ac_field "Type "|add:preset.delete_phrase|add:" to confirm" name="confirm" id="preset-delete-confirm" placeholder=preset.delete_phrase required=True hint="Ships by default. t3 setup recreates it." %}{% endif %}
+      {% ac_button "Delete preset" kind="danger-outline" type="submit" confirm="Delete the preset "|add:preset.name|add:"?" %}
+    {% endif %}
+  {% endac_form %}
+  </div></details>
+  </div>
+</div>
+{% endif %}

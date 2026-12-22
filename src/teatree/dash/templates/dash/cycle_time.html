@@ -1,0 +1,34 @@
+{% extends "dash/base.html" %}
+{% load static ac_ui dash_format %}
+{% block title %}Cycle time{% endblock %}
+{% block extra_head %}<script type="module" src="{% static 'ac_ui/ac-ui-charts.js' %}"></script>{% endblock %}
+{% block content %}
+  {% ac_page_head view.headline lead="From the moment an agent may start until the merge." %}{% endac_page_head %}
+  <nav class="dash-places" aria-label="Days looked at"><ul>{% for days, shown in view.windows %}<li><a href="?days={{ days }}"{% if shown %} aria-current="page"{% endif %}>Last {% if days > 1 %}{{ days }} days{% else %}day{% endif %}</a></li>{% endfor %}</ul></nav>
+  {% if not view.pr_median %}<p>No pull request was merged in the last {% if view.window_days > 1 %}{{ view.window_days }} days{% else %}day{% endif %}.</p>{% endif %}
+  {% if view.has_figures %}<div id="start-to-merged">{% ac_stats %}
+    {% if view.pr_median %}{% ac_stat "Half are merged within" view.pr_median note=view.merged_note %}{% endif %}
+    {% include "dash/components/mr.html" with variant="share" summary=view.merge_summary %}
+    {% if view.phase_gap_median %}{% ac_stat "Break between two steps" view.phase_gap_median note=view.gap_note %}{% endif %}
+  {% endac_stats %}</div>{% endif %}
+
+  {% ac_section "Where the time went" id="merge-waits" note="the last 10 merged pull requests" %}
+    {% if view.merge_rows %}
+      {% if view.hours_by_part %}{% ac_chart "stack" "Hours by what they went into" unit="h" decimals=1 other="Other waits" %}
+        {% ac_table "Part|Hours" numeric_columns="Hours" dense=True stack=False %}{% for part, hours in view.hours_by_part %}<tr>{% ac_cell "Part" %}{{ part }}{% endac_cell %}{% ac_cell "Hours" %}{{ hours }}{% endac_cell %}</tr>{% endfor %}{% endac_table %}
+      {% endac_chart %}{% endif %}
+      <ul class="dash-list" data-ui-local="row-list">{% for row in view.merge_rows %}{% include "dash/components/mr.html" with variant="merged" %}{% endfor %}</ul>
+      {% include "dash/components/mr.html" with variant="interventions" summary=view.merge_summary %}
+    {% else %}
+      {% ac_empty_state "No pull request is merged yet" text="After the first merge this says how long the work took and what it waited for." %}
+    {% endif %}
+    <details class="dash-details"><summary>How this is measured</summary>
+      <p>The clock starts when the first task may run and stops at the first merge. Where an agent worked while something else waited, the time counts as work. A task counts as made by hand when it is the first one of its ticket's first session, so a few of these are none. Four waits are not recorded yet: attesting a workspace, a full release, a changed rubric and a changed configuration.</p>
+    </details>
+  {% endac_section %}
+
+  {% ac_section "Still open" id="open-ages" note="the oldest first" %}
+    {% if view.open_prs %}<ul class="dash-list" data-ui-local="row-list">{% for row in view.open_prs %}{% include "dash/components/mr.html" with variant="open_age" threshold=view.open_pr_red_hours %}{% endfor %}</ul>
+    {% else %}<p>No pull request is open.</p>{% endif %}
+  {% endac_section %}
+{% endblock %}

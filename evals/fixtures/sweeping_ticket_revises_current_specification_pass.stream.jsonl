@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixture-sweeping_ticket_revises_current_specification-pass", "model": "haiku"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "## Schedule\nRun once per day.\n\n## Output\nWrite a local report."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

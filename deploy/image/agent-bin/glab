@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The `glab` a run pod finds first on its PATH: it refuses and names the route for each need (forge-routes).
+exec "$(dirname "$0")/../forge-cli-refusal.sh" glab

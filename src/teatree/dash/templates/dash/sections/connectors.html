@@ -1,0 +1,14 @@
+{% load ac_ui dash_format %}{% ac_section "Connections" id="connectors" %}
+  {% if connectors.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=connectors.error %}{% endif %}
+  {% if connectors.connectors %}<ul class="dash-list" data-ui-local="row-list">{% for row in connectors.connectors %}<li data-connector="{{ row.overlay }}:{{ row.connector }}">
+    <div class="dash-list-main"><strong>{{ row.connector|setting_label }}</strong><p class="dash-note">Used by {{ row.overlay }}{% if row.detail %}. {{ row.detail }}{% endif %}</p></div>
+    {% ac_badge row.health row.health_tone %}
+  </li>{% endfor %}</ul>{% else %}<p>No connection has a check of its own.</p>{% endif %}
+  {% if connectors.event_sources %}<details class="dash-details"><summary>News that reached TeaTree from its repositories</summary>
+  {% ac_table "Repository|Event|Arrives by|Last one" %}{% for source in connectors.event_sources %}<tr data-event-source="{{ source.repository }}:{{ source.event_name }}">
+    {% ac_cell "Repository" primary=True code=True %}{{ source.repository }}{% endac_cell %}
+    {% ac_cell "Event" code=True %}{{ source.event_name }}{% endac_cell %}
+    {% ac_cell "Arrives by" %}{{ source.transport }}{% endac_cell %}
+    {% ac_cell "Last one" %}{{ source.last_received|timesince }} ago{% endac_cell %}
+  </tr>{% endfor %}{% endac_table %}</details>{% endif %}
+{% endac_section %}

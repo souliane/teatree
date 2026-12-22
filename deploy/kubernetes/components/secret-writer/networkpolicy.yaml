@@ -1,0 +1,22 @@
+# The secret writer in the admin pod reaches the API server's address on 6443 to store a person's secret. The address
+# is the same placeholder as the worker's until the instance names its own (docs/deploy.md, Instance values).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: secret-writer
+  labels:
+    app.kubernetes.io/name: teatree
+    factory-egress: api-server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: admin
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 192.0.2.1/32
+      ports:
+        - protocol: TCP
+          port: 6443

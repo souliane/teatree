@@ -1,0 +1,45 @@
+# What a run pod uses instead of each glab or gh operation: a teatree MCP tool, or a t3 command where no tool exists.
+# The pod's glab and gh (agent-bin/) print their own rows through forge-cli-refusal.sh; docs point here.
+# `<cli>	<operation>	<replacement>`, tab-separated. A need with no row has no route in a run pod.
+glab	issue view	mcp__teatree__gitlab_issue
+glab	issue notes	mcp__teatree__gitlab_issue_comments
+glab	issue list --search	mcp__teatree__gitlab_issue_search
+glab	issue list --assignee	mcp__teatree__gitlab_issue_list_assigned
+glab	issue create	mcp__teatree__gitlab_issue_create
+glab	issue note	mcp__teatree__gitlab_issue_note
+glab	issue update --label	mcp__teatree__gitlab_issue_labels
+glab	issue close	mcp__teatree__gitlab_issue_close
+glab	mr list	mcp__teatree__gitlab_pr_list
+glab	mr view	mcp__teatree__gitlab_pr_get
+glab	mr diff	mcp__teatree__gitlab_pr_diff
+glab	mr notes	mcp__teatree__gitlab_pr_comments
+glab	mr commits	mcp__teatree__gitlab_pr_commits
+glab	mr create, update	mcp__teatree__pr_create
+glab	mr merge	mcp__teatree__pr_merge
+glab	mr note	mcp__teatree__review_post_comment, mcp__teatree__review_post_comments
+glab	repo view	mcp__teatree__gitlab_repo_get
+glab	auth status	mcp__teatree__gitlab_current_user
+glab	ci status for a merge request	mcp__teatree__gitlab_pr_checks
+glab	failed job output	t3 ci fetch-errors
+glab	api GET (JSON)	t3 teatree forge_read <projects/...> --why "<text>"
+glab	job log or artifact	t3 teatree forge_read <projects/.../jobs/<id>/trace> --raw --why "<text>"
+glab	snippet view	t3 teatree forge_read <projects/.../snippets/<id>/raw> --raw --why "<text>"
+glab	push, fetch	t3 push; t3 teatree started_tickets fetch-refs <ticket> <ref>...
+gh	issue view	mcp__teatree__github_issue
+gh	issue view --comments	mcp__teatree__github_issue_comments
+gh	issue list --search	mcp__teatree__github_issue_search
+gh	issue list --assignee	mcp__teatree__github_issue_list_assigned
+gh	issue create	mcp__teatree__github_issue_create
+gh	issue comment	mcp__teatree__github_issue_note
+gh	issue edit --add-label	mcp__teatree__github_issue_labels
+gh	issue close	mcp__teatree__github_issue_close
+gh	pr list	mcp__teatree__github_pr_list
+gh	pr view	mcp__teatree__github_pr_get
+gh	pr checks	mcp__teatree__github_pr_checks
+gh	pr diff	mcp__teatree__github_pr_diff
+gh	pr view --comments	mcp__teatree__github_pr_comments
+gh	pr view --json commits	mcp__teatree__github_pr_commits
+gh	pr create, edit	mcp__teatree__pr_create
+gh	pr merge	mcp__teatree__pr_merge
+gh	repo view	mcp__teatree__github_repo_get
+gh	auth status	mcp__teatree__github_current_user

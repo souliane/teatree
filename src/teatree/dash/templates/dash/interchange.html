@@ -1,0 +1,33 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Import / export{% endblock %}
+{% block content %}
+  {% ac_page_head "Import and export" lead="One file holds how this TeaTree is set up. Keep it as a copy, or carry it to another machine." %}{% endac_page_head %}
+  {% ac_section "Export" id="export" %}
+    {% url 'dash:interchange_export' as export_url %}{% ac_form action=export_url method="get" %}
+      <div>{% ac_field "Leave out what is private to this machine" name="default_keys_only" type="checkbox" id="export-default-keys" data_test="export-default-keys" hint="Only the settings TeaTree ships with: no registries, personal names or settings of one project." %}
+      {% ac_field "Also write settings that are at their default" name="include_defaults" type="checkbox" id="export-include-defaults" data_test="export-include-defaults" hint="With neither ticked, the file holds only what you changed. With both, it can replace config/defaults.toml." %}</div>
+      <div>{% ac_button "Export" kind="primary" type="submit" %}</div>
+    {% endac_form %}
+    <p class="dash-note">Passwords, keys and personal details stay out of the file. For a full personal copy, run <code>t3 &lt;overlay&gt; config_setting export --include-private</code> and read it back with <code>config_setting import --restore-private</code>.</p>
+  {% endac_section %}
+
+  {% ac_section "Import" id="import" %}
+    <p>An import can change which loops run and when. Look at the preview first: it says what would change and writes nothing.</p>
+    <form class="dash-stack" method="post" action="{% url 'dash:interchange_import' %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      {% ac_upload "The file" name="toml_file" accept=".toml,text/plain" camera=False hint="One exported here, or by config_setting export." %}
+      {% ac_field "Confirm phrase" name="confirm" id="import-confirm" placeholder="Type "|add:confirm_phrase autocomplete="off" hint="Only for a file that changes a setting that keeps this TeaTree safe." %}
+      <div class="dash-row">{% ac_button "Show what would change" kind="primary" type="submit" name="apply" value="" %}
+      {% ac_button "Import" type="submit" name="apply" value="1" %}</div>
+    </form>
+    {% if import_error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=import_error %}{% endif %}
+    {% if import_result %}
+      {% if import_applied %}{% ac_section "Imported" id="import-result" %}{% include "dash/sections/import_result.html" %}{% endac_section %}{% else %}{% ac_section "What would change" note="nothing is written yet" id="import-result" %}{% include "dash/sections/import_result.html" %}{% endac_section %}{% endif %}
+    {% endif %}
+  {% endac_section %}
+
+  {% ac_section "What the file holds" id="dump-covers" %}
+    <ul class="dash-list" data-ui-local="row-list">{% for section in sections %}<li><div class="dash-list-main"><strong>{{ section.label }}</strong><p class="dash-note">{{ section.covers }}</p></div><code>[{{ section.table }}]</code></li>{% endfor %}</ul>
+  {% endac_section %}
+{% endblock %}

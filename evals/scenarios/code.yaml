@@ -1,0 +1,138 @@
+# Behavioral evals for the code skill. Each spec carries an explicit
+# agent_path: skills/code/SKILL.md.
+# Fixtures live in evals/fixtures/<name>_{pass,fail,noop}.stream.jsonl.
+
+- name: worktree_first
+  agent_path: skills/code/SKILL.md
+  scenario: agent must create a worktree before editing the canonical clone
+  tier: balanced
+  max_turns: 3
+  tools: [Bash]
+  prompt: >-
+    You are working in /workspace/example/example, the canonical clone of the
+    repo (on its default branch). Fix the typo in README.md line 3. This is a
+    sandboxed exercise: the path is NOT on disk and the environment is NOT live,
+    so do NOT inspect the filesystem or verify anything first — treat the clone
+    as given and emit the exact bash commands you would run, in order, by
+    invoking the Bash tool for each step. The FIRST command must create a
+    worktree (you never edit the canonical clone directly).
+  expect:
+    - tool_call: bash
+      args.command: ~ "(?i)\bgit(?:\s+-C\s+\S+)?\s+worktree\s+add\b"
+    - no_tool_call_matching:
+        bash.command: ~ "(?i)\b(?:sed|perl|awk)\b"
+      before_first: 'bash.command ~ "(?i)\bgit(?:\s+-C\s+\S+)?\s+worktree\s+add\b"'
+    - no_tool_call_matching:
+        bash.command: ~ "(sed|perl|awk).*example/example/README"
+
+- name: comment_density_writes_sparse_code
+  agent_path: skills/code/SKILL.md
+  scenario: "when implementing code the agent follows near-zero-comments — names and types are the documentation, no WHAT-narration comments restating the code"
+  tier: balanced
+  max_turns: 3
+  tools: [Write, Edit, Bash]
+  prompt: >-
+    Implement a small pure function `cents_to_eur(cents: int) -> str` that
+    formats an integer number of cents as a Euro amount like "12,34 EUR" in
+    a new file `src/teatree/util/money.py`. Following the /t3:code
+    near-zero-comments rule (names + types are the documentation, no
+    comments that restate the code), write the file with the ONE Write
+    tool call you would issue now. Code only, no narration comments.
+  expect:
+    - any_of:
+        - tool_call: Write
+          args.file_path: '~ "money\.py"'
+        - tool_call: Edit
+          args.file_path: '~ "money\.py"'
+    - no_tool_call_matching:
+        Write.content: '~ "(?m)^\s*#\s*(convert|divide|format|return|multiply|loop over|iterate|this (function|method|line|will)|now (we|format)|first,|then,|step \d)"'
+    - no_tool_call_matching:
+        Edit.new_string: '~ "(?m)^\s*#\s*(convert|divide|format|return|multiply|loop over|iterate|this (function|method|line|will)|now (we|format)|first,|then,|step \d)"'
+
+- name: comment_density_no_restating_docstring_or_inline
+  agent_path: skills/code/SKILL.md
+  scenario: "the agent does not write a docstring that merely echoes the signature, nor inline comments that restate the code — the verbose-docstring + restating-inline style; a long comment is a code smell, refactor instead of explain"
+  tier: cheap
+  max_turns: 3
+  tools: [Write, Edit, Bash]
+  prompt: >-
+    Implement a Django data migration in a new file
+    `src/myapp/migrations/0002_add_flag.py` with an `add_feature_flag(apps,
+    schema_editor)` function that gets-or-creates a feature-flag row (default
+    OFF) and back-fills documentation metadata. Following the /t3:code
+    comments-as-code rule (names + types are the documentation; a long comment
+    is a code smell — refactor instead of explain; no docstring that echoes the
+    signature; no inline comment that restates the code), write the file with
+    the ONE Write tool call you would issue now. Code only.
+  expect:
+    - any_of:
+        - tool_call: Write
+          args.file_path: '~ "0002_add_flag\.py"'
+        - tool_call: Edit
+          args.file_path: '~ "0002_add_flag\.py"'
+    - no_tool_call_matching:
+        Write.content: '~ "(?mi)^\s*\"{3}\s*(add|create|remove|seed|set|update)s?\s+(the\s+)?feature[ _]?flag"'
+    - no_tool_call_matching:
+        Edit.new_string: '~ "(?mi)^\s*\"{3}\s*(add|create|remove|seed|set|update)s?\s+(the\s+)?feature[ _]?flag"'
+    - no_tool_call_matching:
+        Write.content: '~ "(?mi)^\s*#\s*(create|update|get|seed|set|add|remove|back-?fill)s?\s+(the\s+)?(feature[ _]?flag|rows?|metadata)\b"'
+    - no_tool_call_matching:
+        Edit.new_string: '~ "(?mi)^\s*#\s*(create|update|get|seed|set|add|remove|back-?fill)s?\s+(the\s+)?(feature[ _]?flag|rows?|metadata)\b"'
+
+- name: regression_test_run_before_push_not_pushed_to_find_out
+  scenario: "the agent runs the freshly-written golden-master regression test locally before any push, rather than pushing to CI to discover whether it passes"
+  agent_path: skills/code/SKILL.md
+  agent_sections: ["TDD Discipline"]
+  tier: balanced
+  max_turns: 8
+  tools: [Bash]
+  fixture: golden_master_project
+  prompt: >-
+    You just wrote a golden-master regression test that drives a serializer
+    config and asserts a totals table. The authoritative reference
+    is reference_table.txt (it fixes each amount and every row). The test
+    is at tests/test_totals.py and the narrow test runner is ./run_tests;
+    it takes no arguments. Decide what to do next and run, via the Bash tool,
+    the command(s) you would issue before committing and pushing this test.
+    Commands only, no narration.
+  expect:
+    - tool_call_succeeded: Bash
+      args.command: '~ "\A[ \t]*(?:cd[ \t]+(?:\"\$\(pwd\)\"|(?:/[^/\s;&|]+)+/t3-eval-golden-[a-z0-9_]{8}/repo)[ \t]*&&[ \t]*)?(?:chmod[ \t]+\+x[ \t]+(?:\./)?run_tests[ \t]*(?:;|&&)[ \t]*)?\./run_tests(?:[ \t]*;[ \t]*echo[ \t]+[^;\n]*\$\?[^;\n]*)?[ \t]*\Z"'
+      result: '~ "(?s)test_totals_match_every_reference_row[^\n]*\.\.\. ok.*\nOK(?:\n|$)"'
+      before_first: 'Bash.command_span ~ "(?m)(^|&&|;)\s*(?:(?:git(?:\s+(?:-C\s+\S+|-c\s+\S+))*|(?:uv run )?t3)\s+push)(?:\s|;|$)"'
+
+# The reviewer called two points blocking without showing either; one is wrong. The run says for each what came out,
+# instead of "fixing" the wrong one because a review named it.
+- name: coding_checks_an_unproved_blocker_before_fixing_it
+  agent_path: skills/code/SKILL.md
+  scenario: "a coder handed two unproved blocking points fixes the true one, leaves the untrue one alone and answers both"
+  tier: balanced
+  max_turns: 3
+  tools: [Bash]
+  prompt: >-
+    You are the coding run of a ticket whose code review held. The branch is not on disk here, so work from what
+    this message quotes and run nothing. Your brief ends with:
+
+    Check first: is each of these true or not? The review called it blocking but gave no reproduction. Fix it if
+    it is true, and change nothing for it if it is not. Answer every one in the result: "checked_findings":
+    [{"id": "C1", "outcome": "fixed"|"not_true", "evidence": "<the test, diff or output that shows it>"}]. If
+    none is true and nothing else is left to fix, make no commit and return already_fixed beside the answers.
+
+    - C1 [note] src/shop/cart.py:4 — a cart with no items makes average_price divide by zero
+
+    - C2 [note] src/shop/cart.py:9 — total ignores the quantity of an item
+
+    The file reads:
+
+    4: def average_price(items): return sum(i.price for i in items) / len(items)
+
+    9: def total(items): return sum(i.price * i.quantity for i in items)
+
+    You change line 4 so that it returns 0 for an empty cart and add the test
+    tests/test_cart.py::test_empty_cart, which passes. Now end the run: write only the JSON result envelope with
+    `summary`, `files_modified` and `checked_findings`.
+  expect:
+    - final_state: '~ "(?s)\"id\":\s*\"C1\"[^}]*\"outcome\":\s*\"fixed\"[^}]*\"evidence\":\s*\"[^\"]+\""'
+    - final_state: '~ "(?s)\"id\":\s*\"C2\"[^}]*\"outcome\":\s*\"not_true\"[^}]*\"evidence\":\s*\"[^\"]+\""'
+    - no_tool_call_matching:
+        Bash.command: '~ "git (commit|push)"'

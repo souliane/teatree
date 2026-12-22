@@ -1,0 +1,50 @@
+# One server running k3s for one person, who works with their own GitHub or GitLab token: the base in the namespace
+# `teatree` (each agent run in a pod of its own, Kubernetes 1.30 or later), the secret writer, the way out on 443 and the
+# control database's server. The forge writer is left out, since no bot account writes. docs/install.md builds on this.
+#
+# No loop opens a ticket nobody asked for: the token of a person sees every repository that person has.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: teatree
+
+resources:
+  - ../base
+
+components:
+  - ../components/secret-writer
+  - ../components/egress-https
+  - ../components/postgres
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: factory-config
+    behavior: merge
+    literals:
+      - FACTORY_DEPLOYMENT_MODE=personal
+      - FACTORY_AUTO_TICKETS=none
+
+# The admission objects are cluster-wide: name them after this instance's namespace and bind them to it.
+replacements:
+  - source:
+      kind: ServiceAccount
+      name: worker
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: ValidatingAdmissionPolicy
+        fieldPaths: [metadata.name]
+        options:
+          delimiter: "."
+          index: 1
+      - select:
+          kind: ValidatingAdmissionPolicyBinding
+        fieldPaths: [metadata.name, spec.policyName]
+        options:
+          delimiter: "."
+          index: 1
+      - select:
+          kind: ValidatingAdmissionPolicyBinding
+        fieldPaths: ["spec.matchResources.namespaceSelector.matchLabels.[kubernetes.io/metadata.name]"]

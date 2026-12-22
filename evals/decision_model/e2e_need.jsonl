@@ -1,0 +1,15 @@
+{"kind": "e2e_need", "changes": {"web/styles/button.css": "-  background: #2d6cdf;\n+  background: #1b8a5a;"}, "gold": "visible"}
+{"kind": "e2e_need", "changes": {"server/utils/text.py": "-def _norm(s):\n+def _normalise(s):\n     return s.strip().lower()\n-    key = _norm(x)\n+    key = _normalise(x)"}, "gold": "not visible"}
+{"kind": "e2e_need", "changes": {"web/forms/profile.py": "-    bio = forms.CharField(max_length=50)\n+    bio = forms.CharField(max_length=100)"}, "gold": "visible"}
+{"kind": "e2e_need", "changes": {"server/jobs/sync.py": "-    log.info('sync done')\n+    log.info('sync done in %s s', elapsed)"}, "gold": "not visible"}
+{"kind": "e2e_need", "changes": {"web/templates/note.html": "-  <button>Save</button>\n+  <button>Save and close</button>"}, "gold": "visible"}
+{"kind": "e2e_need", "changes": {"tests/test_sync.py": "+def test_sync_twice_is_idempotent():\n+    assert sync() == sync()"}, "gold": "not visible"}
+{"kind": "e2e_need", "changes": {"server/api/notes.py": "     return {'id': n.id, 'title': n.title,\n+            'word_count': n.word_count,\n             }", "web/note_card.js": "+  footer.textContent = `${note.word_count} words`;"}, "gold": "visible"}
+{"kind": "e2e_need", "changes": {"server/models.py": "-# TODO: index this later\n+# Indexed by the nightly job."}, "gold": "not visible"}
+{"kind": "e2e_need", "changes": {"server/views/notes.py": "-    notes = Note.objects.filter(owner=user).order_by('-updated')\n+    notes = _recent_notes(user)\n+def _recent_notes(user):\n+    return Note.objects.filter(owner=user).order_by('-updated')"}, "gold": "not visible"}
+{"kind": "e2e_need", "changes": {"web/routes.js": "-  { path: '/settings', component: Settings },\n+  { path: '/account/settings', component: Settings },"}, "gold": "visible"}
+{"kind": "e2e_need", "changes": {"server/migrations/0042_note_updated_index.py": "+        migrations.AddIndex(model_name='note', index=models.Index(fields=['updated']))"}, "gold": "not visible"}
+{"kind": "e2e_need", "changes": {"web/locale/de.json": "-  \"save\": \"Sichern\",\n+  \"save\": \"Speichern\","}, "gold": "visible"}
+{"kind": "e2e_need", "changes": {"server/jobs/digest_mail.py": "-    send_at = time(7, 0)\n+    send_at = time(6, 30)"}, "gold": "not visible"}
+{"kind": "e2e_need", "changes": {"shared/format.py": "-    return f'{amount:.2f}'\n+    return f'{round(amount):d}'"}, "gold": "unclear"}
+{"kind": "e2e_need", "changes": {"web/package-lock.json": "-    \"ui-kit\": \"4.2.0\"\n+    \"ui-kit\": \"5.0.0\""}, "gold": "unclear"}

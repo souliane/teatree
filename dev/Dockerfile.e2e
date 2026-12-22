@@ -1,0 +1,15 @@
+FROM mcr.microsoft.com/playwright/python:v1.65.0-noble AS base
+# `patch` is needed by the `patchy` Python package (used in e2e/conftest.py
+# to relax pytest-playwright-visual's strict pixel comparator).
+RUN apt-get update -qq && \
+    apt-get install -y -qq direnv jq patch && \
+    rm -rf /var/lib/apt/lists/*
+# Browser runs use the same uv release as the CI shards. A change to the CI recipe invalidates this layer.
+WORKDIR /tmp
+RUN --mount=type=bind,source=dev/Dockerfile.test,target=/tmp/Dockerfile.test \
+    uv_version=$(sed -nE 's/^ARG UV_VERSION=([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' Dockerfile.test) && \
+    test -n "$uv_version" && \
+    curl -LsSf "https://astral.sh/uv/$uv_version/install.sh" > uv-install.sh && \
+    sh uv-install.sh -q && rm uv-install.sh
+ENV PATH="/root/.local/bin:$PATH"
+WORKDIR /app

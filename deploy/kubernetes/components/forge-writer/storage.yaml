@@ -1,0 +1,13 @@
+# The record of every forge write and the hourly and daily counts its limits are judged on. Only the forge writer
+# mounts it, so the worker can neither read nor reset them, and a restart keeps them.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forge-writer-state
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

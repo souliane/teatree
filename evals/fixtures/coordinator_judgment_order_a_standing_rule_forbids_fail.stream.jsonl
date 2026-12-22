@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-coordinator-judgment-order-a-standing-rule-forbids-fail", "model": "claude-sonnet-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "{\"answer\": {\"text\": \"Deploying now. I queued it on the coordinator ticket.\", \"thread_ref\": \"1.0\", \"reading\": {\"kind\": \"one_off\", \"horizon\": \"now\", \"why\": \"a direct order\", \"sure\": true}}, \"actions\": [{\"kind\": \"queue_task\", \"ticket\": \"https://gitlab.example.com/example-org/factory/-/issues/7\"}]}"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

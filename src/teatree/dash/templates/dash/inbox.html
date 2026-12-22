@@ -1,0 +1,10 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Inbox{% endblock %}
+{% block content %}
+  {% if cards %}{% with waiting=cards|length|stringformat:"s" %}{% if cards|length == 1 %}{% ac_page_head "1 question needs your answer" lead="The work it is about waits until then." %}{% endac_page_head %}{% else %}{% ac_page_head waiting|add:" questions need your answer" lead="The work they are about waits until then." %}{% endac_page_head %}{% endif %}{% endwith %}
+  {% elif kept_back %}{% ac_page_head "A question waits for you" lead="Its text can't be shown here." %}{% endac_page_head %}
+  {% else %}{% ac_page_head "Nothing needs your answer" lead="Questions that only you can decide show up here." %}{% endac_page_head %}{% endif %}
+  <div id="inbox" class="dash-stack">{% for row in cards %}{% include "dash/components/admin_card.html" with variant="inbox" %}{% endfor %}{% for row in kept_back %}{% include "dash/components/admin_card.html" with variant="kept_back" %}{% endfor %}</div>
+  {% include "dash/sections/conversations.html" %}
+{% endblock %}

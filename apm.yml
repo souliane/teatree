@@ -1,0 +1,35 @@
+name: souliane/teatree
+version: 0.0.1
+description: A code factory for multi-repo projects.
+homepage: https://github.com/souliane/teatree
+license: MIT
+keywords:
+- development
+- lifecycle
+- worktree
+- multi-repo
+- tdd
+- django
+agents:
+- claude-code
+# `dependencies.apm` is the REQUIRED tier and its only declaration surface:
+# `teatree.provisioning.declared` enumerates it, the agent-home stage provisions each external entry,
+# and `t3 doctor check` FAILs on any that is still absent (BLUEPRINT.md § the
+# declared-dependency provisioning gate). TeaTree-owned dependencies stay in the
+# namespaced plugin/prompt lane, and none of them may share a bare name with an entry
+# here. The three `souliane/skills` companions are mandatory, not suggestions —
+# `t3 assess` loads `ac-reviewing-codebase` and the coding phase loads `ac-python` /
+# `ac-django`, plus FastAPI's own `fastapi` skill on a FastAPI repo. The owned
+# methodology skills ship in the plugin's own `skills/` tree. Optional,
+# provider-specific suggestions belong in `teatree.provisioning.recommended` (doctor
+# INFO), never here.
+dependencies:
+  apm:
+  - mattpocock/skills/skills/productivity/grilling#d1478fcb140db0b93c0c8df17bcfd311844749d0  # v1.3.2, MIT
+  - souliane/skills/ac-reviewing-codebase#2e06ca77b6b30a8d56de71584952cf3c78501292
+  - souliane/skills/ac-python#84f075fff0187ccbdf187143a6cf3ab91711fddb
+  - souliane/skills/ac-django#84f075fff0187ccbdf187143a6cf3ab91711fddb
+  - fastapi/fastapi/fastapi/.agents/skills/fastapi#7ac0f1b541b8df5921b45486a5c72a49965d00af  # 0.140.4
+install:
+  pip: teatree
+  post_install: t3 config write-skill-cache

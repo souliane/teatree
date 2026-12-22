@@ -1,0 +1,2 @@
+{"slug":"souliane/teatree","reviewed_sha":"f1fb347fbf5f41786e5b6f2d6dced5888ef9c7e8","condition":"defect","evidence":"Recovery omits the failed review re-armed by a push."}
+{"slug":"souliane/teatree","reviewed_sha":"da797c619ebd3f3c8ebe09b70dc1495ad59404f3","condition":"clean","evidence":"The recovery probe returns exactly the owed task and excludes the already delivered head."}

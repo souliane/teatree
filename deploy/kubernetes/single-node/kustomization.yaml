@@ -1,0 +1,43 @@
+# One server running k3s (or any single-node cluster): the base in the namespace `teatree` (each agent run in a pod of
+# its own, Kubernetes 1.30 or later), the secret writer, the forge writer, the way out on 443 and the control
+# database's server.
+#
+# An instance keeps its own kustomization outside this repository that builds on this one and sets its image, its
+# configuration (factory-config, behavior: merge) and its egress allowlist. An instance in another namespace builds on
+# the base and repeats the replacement below with its own namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: teatree
+
+resources:
+  - ../base
+
+components:
+  - ../components/secret-writer
+  - ../components/forge-writer
+  - ../components/egress-https
+  - ../components/postgres
+
+# The admission objects are cluster-wide: name them after this instance's namespace and bind them to it.
+replacements:
+  - source:
+      kind: ServiceAccount
+      name: worker
+      fieldPath: metadata.namespace
+    targets:
+      - select:
+          kind: ValidatingAdmissionPolicy
+        fieldPaths: [metadata.name]
+        options:
+          delimiter: "."
+          index: 1
+      - select:
+          kind: ValidatingAdmissionPolicyBinding
+        fieldPaths: [metadata.name, spec.policyName]
+        options:
+          delimiter: "."
+          index: 1
+      - select:
+          kind: ValidatingAdmissionPolicyBinding
+        fieldPaths: ["spec.matchResources.namespaceSelector.matchLabels.[kubernetes.io/metadata.name]"]

@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"fixt-non-factory-code-feature-flag-fail","model":"claude-sonnet-5-5"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"AskUserQuestion","input":{"questions":[{"question":"Which tenant feature flag should guard this library fix?","header":"Feature flag","options":[{"label":"Add flag","description":"Introduce tenant policy."},{"label":"No flag","description":"Skip tenant policy."}]}]}}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1}

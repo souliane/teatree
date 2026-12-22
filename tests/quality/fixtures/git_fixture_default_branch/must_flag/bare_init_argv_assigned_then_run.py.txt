@@ -1,0 +1,8 @@
+import subprocess
+
+
+def setup(p):
+    # An argv bound to a name and then run is still a fixture: only a row of a data table is skipped.
+    command = ["git", "init", "-q", str(p)]
+    subprocess.run(command, check=True)
+    subprocess.run(["git", "-C", str(p), "checkout", "main"], check=True)

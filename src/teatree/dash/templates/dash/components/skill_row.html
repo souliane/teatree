@@ -1,0 +1,38 @@
+{% load ac_ui dash_format %}{% if variant == "chip" %}{% if skills %}<span data-component="skill_row" data-object="skill" data-variant="chip">{% for skill in skills %}{% ac_badge skill %} {% endfor %}</span>{% elif skills_fault %}{% ac_badge "no skills recorded" "danger" %}{% else %}—{% endif %}{% elif variant == "teatree" %}
+<li data-component="skill_row" data-object="skill" data-variant="teatree"{% if row.danger %} data-ui-attention tabindex="-1"{% endif %}>
+  <div class="dash-list-main"><strong>{{ row.identity }}</strong>
+    <p class="dash-note">{% if row.embedded_phases %}Read when: {% for phase in row.embedded_phases %}{{ phase|phase_words|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}{% elif row.embedded_agents %}Read by: {{ row.embedded_agents|join:", " }}{% else %}Read only when somebody asks for it{% endif %}</p></div>
+  {% for collision in row.collisions %}{% ac_badge "Same name as "|add:collision "danger" %}{% endfor %}
+  <details class="dash-details"><summary>Details</summary><dl class="dash-facts">
+    <div><dt>File</dt><dd><code>{{ row.source_path }}</code></dd></div>
+    {% if row.direct_requires %}<div><dt>Needs</dt><dd>{{ row.direct_requires|join:", " }}</dd></div>{% endif %}
+    {% if row.transitive_requires %}<div><dt>And through these</dt><dd>{{ row.transitive_requires|join:", " }}</dd></div>{% endif %}
+    {% if row.direct_agents or row.companion_agents %}<div><dt>Named by the agents</dt><dd>{{ row.direct_agents|join:", " }}{% if row.direct_agents and row.companion_agents %}, {% endif %}{{ row.companion_agents|join:", " }}</dd></div>{% endif %}
+    {% if row.embedded_agents %}<div><dt>Read by the agents</dt><dd>{{ row.embedded_agents|join:", " }}</dd></div>{% endif %}
+    {% if row.embedded_phases %}<div><dt>Phases</dt><dd><code>{{ row.embedded_phases|join:", " }}</code></dd></div>{% endif %}
+  </dl></details>
+</li>
+{% elif variant == "required" %}
+<li data-component="skill_row" data-object="skill" data-variant="required">
+  <div class="dash-list-main"><strong>{{ row.name }}</strong><p class="dash-note">Needed by: {{ row.sources|join:", " }}</p></div>
+</li>
+{% elif variant == "harness" %}
+<li data-component="skill_row" data-object="skill" data-variant="harness"{% if row.danger %} data-ui-attention tabindex="-1"{% endif %}>
+  <div class="dash-list-main"><strong>{{ row.canonical_identity }}</strong>
+    <p class="dash-note">{% if row.required %}{{ row.removal_reason|default:"An agent needs it" }}{% else %}No agent needs it{% endif %}. From {{ row.source|default:"an unknown source" }}</p></div>
+  <p class="dash-row">{% for collision in row.collisions %}{% ac_badge "Same name as "|add:collision "danger" %}{% endfor %}
+    {% if not row.installation %}{% ac_badge "Not found" "danger" %}{% elif row.installation.git.state.value == "known" and row.installation.git.newer_on_default %}{% ac_badge "Newer version exists" "warn" %}{% elif row.installation.git and row.installation.git.state.value == "unknown" %}{% ac_badge "Version not known" "warn" %}{% endif %}
+    {% if row.required %}{% ac_badge "Needed" "info" glyph=False %}{% else %}{% ac_badge "Optional" %}{% endif %}</p>
+  <details class="dash-details"><summary>Details</summary><dl class="dash-facts">
+    <div><dt>Kept in</dt><dd><code>{{ row.manager_path }}</code></dd></div>
+    {% if row.source_url %}<div><dt>Comes from</dt><dd>{{ row.source_url }}</dd></div>{% endif %}
+    {% if row.installation %}<div><dt>Read at ({{ row.installation.kind.value }})</dt><dd><code>{{ row.installation.front_door_path }}</code>{% if row.installation.link_target %}, which points to <code>{{ row.installation.link_target }}</code>{% endif %}</dd></div>{% endif %}
+    {% if row.installation.git %}{% with git=row.installation.git %}
+      {% if git.state.value == "known" %}<div><dt>Version here</dt><dd><code>{{ git.branch|default:"detached" }}</code> <code>{{ git.local_sha }}</code></dd></div>
+      <div><dt>Version at its origin</dt><dd><code>{{ git.default_branch }}</code> <code>{{ git.default_sha }}</code>: this one is {{ git.behind }} behind and {{ git.ahead }} ahead</dd></div>
+      {% elif git.state.value == "image" %}<div><dt>Built into this TeaTree</dt><dd><code>{{ git.local_sha }}</code></dd></div>
+      {% else %}<div><dt>Version</dt><dd>Not known: {{ git.diagnostic }}</dd></div>{% endif %}
+    {% endwith %}{% elif row.installation %}<div><dt>Version</dt><dd>Not a linked git checkout, so there is none to compare</dd></div>{% endif %}
+  </dl></details>
+</li>
+{% endif %}

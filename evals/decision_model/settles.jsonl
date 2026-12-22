@@ -1,0 +1,15 @@
+{"kind": "settles", "question": "Should the nightly backup job keep 7 or 30 days of snapshots?", "reply": "30, disk is cheap", "gold": "settled"}
+{"kind": "settles", "question": "Should the nightly backup job keep 7 or 30 days of snapshots?", "reply": "thanks, looking at it tonight", "gold": "open"}
+{"kind": "settles", "question": "Which branch should the release be cut from: main or release-2.4?", "reply": "main", "gold": "settled"}
+{"kind": "settles", "question": "Do you want the flaky test quarantined or fixed first?", "reply": "hmm, what is its failure rate?", "gold": "open"}
+{"kind": "settles", "question": "Can I delete the stale worktrees older than 30 days?", "reply": "yes go ahead", "gold": "settled"}
+{"kind": "settles", "question": "Can I delete the stale worktrees older than 30 days?", "reply": "👍", "gold": "unclear"}
+{"kind": "settles", "question": "Which day should the newsletter go out: Tuesday or Thursday?", "reply": "in meetings all day, later", "gold": "open"}
+{"kind": "settles", "question": "What should the timeout for the export job be?", "reply": "make it 90 seconds", "gold": "settled"}
+{"kind": "settles", "question": "Should the docs site move to the new theme?", "reply": "not now, maybe after the release", "gold": "settled"}
+{"kind": "settles", "question": "Should I open a ticket for the slow login page?", "reply": "ok", "gold": "unclear"}
+{"kind": "settles", "question": "Which log format do you prefer, JSON or plain text?", "reply": "JSON for the server, plain for the CLI", "gold": "settled"}
+{"kind": "settles", "question": "Is the cost report for November correct?", "reply": "I'll check with the accountant and come back to you", "gold": "open"}
+{"kind": "settles", "question": "Should the retry limit stay at 3?", "reply": "great work on the last fix!", "gold": "open"}
+{"kind": "settles", "question": "Should the retry limit stay at 3?", "reply": "bump it to 5", "gold": "settled"}
+{"kind": "settles", "question": "Do you want the dashboard in dark mode by default?", "reply": "whatever you think is best", "gold": "unclear"}

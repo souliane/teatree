@@ -1,0 +1,164 @@
+# The Slack listener: one replica (one Socket Mode connection), on the admin's node like every role of the database.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slack-listener
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: slack-listener
+spec:
+  replicas: 1
+  # The successor pod boots during its predecessor's stop and waits for the receiver lock, so one connection serves.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: slack-listener
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: teatree
+        app.kubernetes.io/component: slack-listener
+    spec:
+      serviceAccountName: slack-listener
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's own account by number (teatree.deploy_layout.IMAGE_UID), so the kubelet can tell it is not root.
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        # The pod's group owns its secret files and sockets; every container reads them through it.
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: teatree
+                  app.kubernetes.io/component: admin
+      initContainers:
+        - name: wait-for-init
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: wait-for-init
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+              readOnly: true
+      containers:
+        - name: slack-listener
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: slack-listener
+            # Runs write the checkouts this pod sees, so its git is the guarded one, as the worker's is.
+            - name: PATH
+              value: /src/deploy/image/priv-bin:/opt/factory/venv/bin:/opt/factory/clis/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/factory/.local/bin
+            - name: GIT_CONFIG_COUNT
+              value: "2"
+            - name: GIT_CONFIG_KEY_0
+              value: core.fsmonitor
+            - name: GIT_CONFIG_VALUE_0
+              value: "false"
+            - name: GIT_CONFIG_KEY_1
+              value: core.hooksPath
+            - name: GIT_CONFIG_VALUE_1
+              value: /usr/local/share/factory-git-guard/hooks
+          readinessProbe:
+            exec:
+              command: [/opt/factory/venv/bin/python, -P, -m, teatree.cli.doctor.self_heal_slack_listener]
+            periodSeconds: 15
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+            - name: control-db
+              mountPath: /var/lib/teatree/control-db
+            - name: secrets-slack-listener
+              mountPath: /run/factory-secrets
+              readOnly: true
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: home
+        - name: control-db
+          persistentVolumeClaim:
+            claimName: control-db
+        # The secrets this role reads (teatree.secret_store.secret_mounts), one file per id; any may be absent.
+        - name: secrets-slack-listener
+          projected:
+            # Each file root:1001, mode 0440 (288): readable by the pod's group, by no one else.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-secrets
+                  optional: true
+                  items:
+                    - key: factory-control-db-url
+                      path: factory-control-db-url
+                    - key: factory-gitlab-bot-token
+                      path: factory-gitlab-bot-token
+                    - key: factory-slack-app-token
+                      path: factory-slack-app-token
+                    - key: factory-slack-bot-token
+                      path: factory-slack-bot-token
+              - secret:
+                  name: factory-personal-slack
+                  optional: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: slack-listener
+  labels:
+    app.kubernetes.io/name: teatree
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: slack-listener
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: slack-listener
+  policyTypes: [Ingress, Egress]

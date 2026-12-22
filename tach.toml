@@ -1,0 +1,2750 @@
+# Module-boundary notes for two review findings (kept here as a file header so
+# toml-sort does not relocate them away from their tables):
+#
+# Finding #2 -- teatree.project must stay a foundation LEAF. It is re-exported
+# from teatree.__init__ as part of the overlay API (find_project_root), so an
+# overlay importing the overlay API pulls it in; it must never import back into
+# the rest of teatree. Its [[modules]] entry allows only the teatree.paths edge,
+# so tach rejects any new internal import. tests/quality/test_project_leaf.py
+# pins the same invariant at the AST level.
+#
+# The one cross-backend coupling (gitlab -> slack review-permalink
+# sync) is now a DECLARED edge instead of being hidden inside a single
+# teatree.backends node. teatree.backends is split into the aggregator parent
+# (loader / backend_provider / apps + noop/notion/sentry helpers), the concrete
+# backends (gitlab / slack), and the shared primitives
+# (errors / types). gitlab declares the slack edge; slack
+# stays a backend leaf (no outgoing sibling edge). Extracting the shared
+# primitives keeps the graph acyclic under forbid_circular_dependencies (else
+# gitlab <-> parent would cycle).
+# tests/quality/test_backends_explicit_coupling.py pins the explicit edge.
+#
+# teatree.failure_signatures -- the failure-cause phrase tables and their pure
+# text predicates. teatree.agents (the recorder) and teatree.core (the review
+# backend cooldown) both read them and share the `domain` layer, so neither can
+# host them without cycling; a dependency-free foundation leaf is the only home
+# both may depend on. teatree.agents.outage_classifier keeps only the part that
+# needs AgentResultBlob.
+#
+# teatree.loops.enable_verdict -- the ONE enable verdict, and the fleet's stop
+# condition, so teatree.loop's queue drain and driver detection must reach it while
+# teatree.loops already depends on teatree.loop. A domain leaf beside
+# teatree.loop.loop_state_db is the only home both orchestration packages can read
+# without a second, drift-prone opinion. It reaches ONE core leaf --
+# teatree.core.mode_resolution, declared as its own domain module for exactly this --
+# rather than the whole teatree.core package, which would put a package-wide edge on
+# the core fan-in ratchet to buy one function.
+#
+# teatree.slack_catchup -- the Slack listener-downtime catch-up, deliberately
+# UNLAYERED. In layered mode any higher layer may import a lower one with no
+# declared edge, so visibility cannot fence a layered module; unlayered, every edge
+# must be declared, so visibility admits only teatree.loops.slack_catchup_job and
+# depends_on is the exact outbound allow-list. tests/quality/test_slack_catchup_fence.py
+# covers what tach cannot see (TYPE_CHECKING imports, root-module files, string paths).
+#
+# teatree.backends.gitlab.reads -- the forge's read
+# interface. The reads module binds no write-capable name, so binding its module
+# object in any form reaches no write. [[interfaces]] and the conformance scan
+# additionally reject imports of names outside the exposed reads. Same-layer and
+# unlayered consumers get tach's dependency fence; higher layers can import
+# lower-layer clients directly under tach's layered rules.
+# tests/conformance/test_forge_read_interface.py covers what
+# tach admits: module bindings, submodule paths, and supported literal dynamic imports.
+#
+# depends_on IS the exhaustive import list (layers_explicit_depends_on): an edge to a lower layer is declared like a
+# same-layer one. The test selection (tach's pytest plugin) walks declared edges only, so an undeclared import is a
+# test it would skip. `uv run tach sync --add` declares a new edge; `tach check` refuses an undeclared one.
+
+forbid_circular_dependencies = true
+root_module = "forbid"
+exact = true
+layers_explicit_depends_on = true
+ignore_type_checking_imports = false
+exclude = [
+  "**/*__pycache__",
+  "**/*egg-info",
+  "**/docs",
+  "**/tests",
+  "**/venv",
+  "**/migrations"
+]
+source_roots = ["tests", "src", "e2e"]
+layers = [
+  "interface",
+  "orchestration",
+  "integration",
+  "domain",
+  "platform",
+  "foundation"
+]
+
+[[interfaces]]
+expose = ["FORGE_TIMEOUT_SECONDS", "WRITES_REFUSED", "api_app_call", "api_get", "api_get_paginated", "RepositoryFile", "api_graphql", "api_search", "SearchListing", "api_succeeds", "api_url", "api_write", "is_not_found", "parse_issue_ref", "ReviewThread"]
+from = ["teatree.backends.github.api"]
+
+[[interfaces]]
+expose = ["get_issue", "list_issue_comments", "list_pr_comments", "list_pr_commits", "list_pr_reviews", "list_prs", "list_repo_open_issues"]
+from = ["teatree.backends.github.reads"]
+
+[[interfaces]]
+expose = ["list_pr_commits"]
+from = ["teatree.backends.gitlab.reads"]
+
+[[interfaces]]
+expose = ["catch_up", "CatchUpSlice"]
+from = ["teatree.slack_catchup"]
+
+[[modules]]
+path = "teatree.docs_refresh_batch"
+layer = "foundation"
+depends_on = ["teatree.quality", "teatree.utils"]
+
+[[modules]]
+path = "teatree.deploy_layout"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.admin_gunicorn"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.django_secret_key"
+layer = "foundation"
+depends_on = ["teatree.paths"]
+
+[[modules]]
+path = "teatree.deploy_roles"
+layer = "foundation"
+depends_on = ["teatree.deploy_layout", "teatree.setting_prefix"]
+
+[[modules]]
+path = "teatree.setting_prefix"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.deployment_mode"
+layer = "foundation"
+depends_on = ["teatree.deployment_mode_cli"]
+
+[[modules]]
+path = "teatree.deployment_mode_cli"
+layer = "foundation"
+depends_on = ["teatree.deploy_roles"]
+
+[[modules]]
+path = "teatree.visibility"
+layer = "foundation"
+depends_on = ["teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.auto_tickets"
+layer = "foundation"
+depends_on = ["teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.personal_actions"
+layer = "foundation"
+depends_on = ["teatree.core.colleague_actions", "teatree.deployment_mode", "teatree.utils"]
+
+[[modules]]
+path = "teatree.deployment_mode_record"
+layer = "platform"
+depends_on = ["teatree.config", "teatree.deploy_roles", "teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.dream_constants"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.instance_packages"
+layer = "foundation"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.paths"
+layer = "foundation"
+depends_on = ["teatree.generation", "teatree.git_sha", "teatree.mount_identity"]
+
+[[modules]]
+path = "teatree.path_helpers"
+layer = "foundation"
+depends_on = ["teatree.generation", "teatree.git_sha", "teatree.paths"]
+
+[[modules]]
+path = "teatree.mount_identity"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.request_cache"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_credentials"
+layer = "foundation"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.project"
+layer = "foundation"
+depends_on = ["teatree.path_helpers", "teatree.paths"]
+
+[[modules]]
+path = "teatree.label_match"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.types"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.scan_signal"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.harness_skills"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.pricing"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.verification"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.llm"
+layer = "foundation"
+depends_on = ["teatree.utils", "teatree.deploy_layout"]
+
+[[modules]]
+path = "teatree.account_headroom"
+layer = "foundation"
+depends_on = ["teatree.llm"]
+
+[[modules]]
+path = "teatree.credential_config"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.credential_health", "teatree.credential_readings", "teatree.credential_refresh", "teatree.utils", "teatree.account_headroom", "teatree.llm"]
+
+[[modules]]
+path = "teatree.credential_health"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.credential_readings", "teatree.utils", "teatree.llm"]
+
+[[modules]]
+path = "teatree.credential_recovery"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.credential_config", "teatree.credential_health", "teatree.credential_readings", "teatree.paid_gate", "teatree.utils", "teatree.llm"]
+
+[[modules]]
+path = "teatree.routed_oauth"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.account_headroom", "teatree.credential_config"]
+
+[[modules]]
+path = "teatree.paid_gate"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.credential_config", "teatree.credential_health", "teatree.credential_refresh", "teatree.account_headroom", "teatree.llm"]
+
+[[modules]]
+path = "teatree.credential_inventory"
+layer = "domain"
+depends_on = ["teatree.credential_config", "teatree.credential_health", "teatree.credential_recovery", "teatree.core.models", "teatree.paid_gate", "teatree.utils", "teatree.llm"]
+
+[[modules]]
+path = "teatree.credential_readings"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.llm"]
+
+[[modules]]
+path = "teatree.credential_refresh"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.credential_readings", "teatree.llm", "teatree.utils"]
+
+[[modules]]
+path = "teatree.token_report"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.credential_config", "teatree.credential_health", "teatree.token_rows", "teatree.llm", "teatree.utils", "teatree.account_headroom"]
+
+[[modules]]
+path = "teatree.token_rows"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.credential_config", "teatree.llm"]
+
+[[modules]]
+path = "teatree.config"
+layer = "platform"
+depends_on = ["teatree.utils", "teatree.path_helpers", "teatree.types", "teatree.paths", "teatree.request_cache", "teatree.utils.gitlab_project_path", "teatree.visibility", "teatree.deploy_roles"]
+
+[[modules]]
+path = "teatree.templates"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.claude_sessions"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.utils"
+layer = "foundation"
+depends_on = ["teatree.utils.gitlab_project_path", "teatree.path_helpers", "teatree.paths", "teatree.deploy_roles", "teatree.deploy_layout", "teatree.types"]
+
+[[modules]]
+path = "teatree.utils.git_forge"
+layer = "platform"
+depends_on = ["teatree.config", "teatree.deploy_roles", "teatree.utils"]
+
+[[modules]]
+path = "teatree.utils.target_merge"
+layer = "platform"
+depends_on = ["teatree.utils", "teatree.utils.git_forge"]
+
+[[modules]]
+path = "teatree.self_install"
+layer = "platform"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.hooks"
+layer = "platform"
+depends_on = ["teatree.config", "teatree.hooks._private_repo_entries", "teatree.utils", "teatree.forge_credentials", "teatree.paths", "teatree.quality", "teatree.deploy_roles", "teatree.utils.git_forge", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+path = "teatree.hooks._shell_ansi_c"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.hooks._shell_input"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.hooks._shell_lexer"
+layer = "foundation"
+depends_on = ["teatree.hooks._shell_input", "teatree.hooks._shell_word"]
+
+[[modules]]
+path = "teatree.hooks._shell_word"
+layer = "foundation"
+depends_on = ["teatree.hooks._shell_ansi_c"]
+
+[[modules]]
+path = "teatree.hooks._private_repo_entries"
+layer = "platform"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.task_queues"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.timeouts"
+layer = "platform"
+depends_on = []
+
+[[modules]]
+path = "teatree.skill_support"
+layer = "platform"
+depends_on = ["teatree.provisioning", "teatree.types", "teatree.utils", "teatree"]
+
+[[modules]]
+path = "teatree.provisioning"
+layer = "platform"
+depends_on = ["teatree.path_helpers", "teatree.utils", "teatree.harness_skills", "teatree.project", "teatree.generation", "teatree.git_sha"]
+
+[[modules]]
+path = "teatree.core"
+layer = "domain"
+depends_on = ["teatree.auto_tickets", "teatree.agents.claude_lane", "teatree.core.intake.github_events", "teatree.core.answering.card_authority", "teatree.core.managers_admission", "teatree.backends.types", "teatree.backends.http_retry", "teatree.backends.forge_pool", "teatree.core.admission", "teatree.core.admission_pressure", "teatree.core.managers_inbound", "teatree.core.modelkit", "teatree.core.publishing.slack_blocks", "teatree.core.owner_question_message", "teatree.core.owner_dm.question_ticket", "teatree.core.notify_targets", "teatree.core.operator_auth.registered_slack_people", "teatree.core.forge_url", "teatree.core.models.errors", "teatree.core.models", "teatree.core.mode_resolution", "teatree.core.managers_task_claim", "teatree.core.managers_task_sweeps", "teatree.loops.enable_verdict", "teatree.core.schema_readiness", "teatree.core.process_freshness", "teatree.core.managers", "teatree.core.managers_issue_match", "teatree.core.loop_lease_manager", "teatree.core.session_handover_manager", "teatree.core.session_identity", "teatree.loop.loop_cadences", "teatree.loop.preset_resolution", "teatree.core.telemetry", "teatree.credential_inventory", "teatree.core.factory.phase_task_mint", "teatree.core.repair_loop", "teatree.core.admission.generation_admission", "teatree.loop.drain", "teatree.loop.owner_identity", "teatree.path_helpers", "teatree.skill_support", "teatree.utils", "teatree.instance_id", "teatree.docs_refresh_batch", "teatree.forge_credentials", "teatree.core.loop_lease_liveness", "teatree.agents.data_fence", "teatree.slack_mrkdwn", "teatree.url_classify", "teatree.slack_reactors", "teatree.quality", "teatree.generation", "teatree.hooks._private_repo_entries", "teatree.project", "teatree.timeouts", "teatree.core.claim_liveness", "teatree.mount_identity", "teatree.llm", "teatree.core.colleague_actions", "teatree.types", "teatree.config", "teatree.provisioning", "teatree.git_sha", "teatree.paths", "teatree.request_cache", "teatree.task_queues", "teatree.on_behalf_gate", "teatree", "teatree.hooks", "teatree.deploy_roles", "teatree.deployment_mode", "teatree.visibility", "teatree.pickup_window", "teatree.personal_actions", "teatree.utils.exception_chain", "teatree.utils.gitlab_project_path", "teatree.label_match", "teatree.core.factory.report", "teatree.core.factory.health_signal", "teatree.core.backend_protocols", "teatree.core.evidence.forge_content", "teatree.core.pr_message", "teatree.core.cost", "teatree.core.provision.provision_report", "teatree.scan_signal", "teatree.backends.pubsub", "teatree.core.review.severity_words", "teatree.core.operator_auth.dashboard_roles", "teatree.utils.git_forge", "teatree.utils.target_merge", "teatree.hooks._shell_lexer", "teatree.core.worktree.venue"]
+
+[[modules]]
+path = "teatree.core.backend_protocols"
+layer = "domain"
+depends_on = ["teatree.core.evidence.forge_content", "teatree.core.modelkit", "teatree.core.pr_message", "teatree.types"]
+
+[[modules]]
+path = "teatree.core.evidence.forge_content"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.pr_message"
+layer = "domain"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.core.admission"
+layer = "domain"
+depends_on = ["teatree.core.admission_pressure", "teatree.core.managers_admission", "teatree.core.managers_task_claim", "teatree.core.modelkit", "teatree.core.models", "teatree.loops.enable_verdict", "teatree.core.admission.generation_admission", "teatree.utils", "teatree.request_cache", "teatree.config", "teatree.paths", "teatree.deploy_roles", "teatree.core.admission.claim_schema_skew"]
+
+[[modules]]
+path = "teatree.core.admission_pressure"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.factory.queue_stall"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.core.modelkit"]
+
+[[modules]]
+path = "teatree.core.factory.health_signal"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.factory.report"
+layer = "domain"
+depends_on = ["teatree.core.factory.health_signal", "teatree.core.modelkit", "teatree.paths", "teatree.core.factory.event_scrub"]
+
+[[modules]]
+path = "teatree.core.factory.event_scrub"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.operator_auth.dashboard_roles"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.modelkit"
+layer = "domain"
+depends_on = ["teatree.failure_signatures", "teatree.types", "teatree.config", "teatree.utils", "teatree.llm", "teatree.db.postgres", "teatree.git_sha", "teatree.utils.gitlab_project_path", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+# The owner-question card as Slack text and blocks. Its own node so the loop-layer binder
+# closes a tapped or answered card through this declared edge, not through teatree.core
+# (whose fan-in is frozen).
+path = "teatree.core.owner_question_message"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.core.models", "teatree.core.publishing.slack_blocks", "teatree.types", "teatree.core.backend_protocols"]
+
+[[modules]]
+path = "teatree.core.publishing.slack_blocks"
+layer = "domain"
+depends_on = ["teatree.types"]
+
+[[modules]]
+path = "teatree.core.telemetry"
+layer = "domain"
+depends_on = ["teatree.config", "teatree.core.modelkit", "teatree.utils", "teatree.core.factory.report", "teatree.loop.self_improve.detector_report", "teatree.core.admission_pressure"]
+
+[[modules]]
+path = "teatree.core.worktree.venue"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.forge_url"
+layer = "domain"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.core.review.severity_words"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.models.errors"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.session_identity"
+layer = "domain"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.core.session_handover_manager"
+layer = "domain"
+depends_on = ["teatree.core.session_identity"]
+
+[[modules]]
+path = "teatree.core.loop_lease_liveness"
+layer = "platform"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.core.claim_liveness"
+layer = "platform"
+depends_on = ["teatree.core.loop_lease_liveness", "teatree.utils"]
+
+[[modules]]
+path = "teatree.core.loop_lease_manager"
+layer = "domain"
+depends_on = ["teatree.core.loop_lease_liveness"]
+
+[[modules]]
+path = "teatree.core.repair_loop"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.managers_overlay"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.managers_admission"
+layer = "domain"
+depends_on = ["teatree.core.managers_task_claim", "teatree.core.modelkit", "teatree.types"]
+
+[[modules]]
+path = "teatree.core.managers_task_claim"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.core.admission.generation_admission", "teatree.request_cache", "teatree.config", "teatree.core.claim_liveness", "teatree.generation", "teatree.core.admission.claim_schema_skew"]
+
+[[modules]]
+path = "teatree.core.admission.claim_schema_skew"
+layer = "domain"
+depends_on = ["teatree.core.schema_readiness", "teatree.utils", "teatree.core.process_freshness"]
+
+[[modules]]
+path = "teatree.core.admission.generation_admission"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.generation"]
+
+[[modules]]
+path = "teatree.core.managers_task_sweeps"
+layer = "domain"
+depends_on = ["teatree.core.managers_task_claim", "teatree.core.modelkit", "teatree.core.repair_loop", "teatree.core.claim_liveness", "teatree.utils"]
+
+[[modules]]
+path = "teatree.core.managers_inbound"
+layer = "domain"
+depends_on = ["teatree.core.intake.github_events", "teatree.utils"]
+
+[[modules]]
+path = "teatree.core.managers_issue_match"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.utils"]
+
+[[modules]]
+path = "teatree.core.intake.github_events"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.core.managers_phase_cadence"
+layer = "domain"
+depends_on = ["teatree.core.modelkit"]
+
+[[modules]]
+path = "teatree.core.managers_session"
+layer = "domain"
+depends_on = ["teatree.core.managers_overlay"]
+
+[[modules]]
+path = "teatree.core.schema_readiness"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+# The mirror of schema_readiness: "is the code THIS process loaded as new as the
+# schema the DB has applied?". Its own node for the same reason — the claim chokepoint
+# reads it through managers_task_claim, and CoreConfig.ready() freezes its snapshot, so it
+# must stay below both with no cycle.
+path = "teatree.core.process_freshness"
+layer = "domain"
+depends_on = ["teatree.utils", "teatree.paths", "teatree.core.loop_lease_liveness", "teatree.deploy_roles"]
+
+[[modules]]
+path = "teatree.core.managers"
+layer = "domain"
+depends_on = ["teatree.core.session_handover_manager", "teatree.core.admission.generation_admission", "teatree.core.modelkit", "teatree.core.loop_lease_manager", "teatree.core.managers_admission", "teatree.core.managers_inbound", "teatree.core.managers_issue_match", "teatree.core.managers_overlay", "teatree.core.managers_phase_cadence", "teatree.core.managers_session", "teatree.core.managers_task_claim", "teatree.core.managers_task_sweeps", "teatree.core.loop_lease_liveness", "teatree.utils"]
+
+[[modules]]
+path = "teatree.core.models"
+layer = "domain"
+depends_on = ["teatree.core.forge_url", "teatree.core.intake.github_events", "teatree.core.modelkit", "teatree.core.managers", "teatree.core.managers_task_claim", "teatree.core.models.errors", "teatree.core.repair_loop", "teatree.core.session_identity", "teatree.core.telemetry", "teatree.config", "teatree.verification", "teatree.hooks", "teatree.instance_id", "teatree.account_headroom", "teatree.llm", "teatree.generation", "teatree.path_helpers", "teatree.paths", "teatree.core.colleague_actions", "teatree.core.claim_liveness", "teatree.agents.data_fence", "teatree.url_classify", "teatree.git_sha", "teatree.types", "teatree.quality", "teatree.utils", "teatree.deployment_mode", "teatree.deployment_mode_record", "teatree.personal_actions", "teatree.request_cache", "teatree.utils.gitlab_project_path", "teatree.core.factory.report", "teatree.core.session_handover_manager", "teatree.core.provision.provision_report", "teatree.core.cost", "teatree.core.factory.health_signal", "teatree.docs_refresh_batch", "teatree.core.review.severity_words", "teatree.core.operator_auth.dashboard_roles", "teatree.utils.target_merge", "teatree.core.worktree.venue"]
+
+[[modules]]
+path = "teatree.mcp"
+layer = "integration"
+depends_on = ["teatree.core.backend_protocols", "teatree.generation", "teatree.core.telemetry", "teatree.utils", "teatree.core.notify_targets", "teatree.types", "teatree.core.answering.card_authority", "teatree.agents", "teatree.config", "teatree.core.models", "teatree.loop.owner_card_answer", "teatree.core", "teatree.url_classify", "teatree.core.modelkit", "teatree.backends.types", "teatree.mcp.mcp_tool_errors", "teatree.deployment_mode", "teatree.utils.git_forge", "teatree.loop.question_binding_outcomes", "teatree.utils.gitlab_project_path"]
+
+[[modules]]
+path = "teatree.agents"
+layer = "domain"
+depends_on = ["teatree.url_classify", "teatree.deploy_roles", "teatree.generation", "teatree.token_report", "teatree.core", "teatree.core.admission", "teatree.core.modelkit", "teatree.core.models", "teatree.core.managers_task_claim", "teatree.core.telemetry", "teatree.credential_config", "teatree.credential_health", "teatree.credential_inventory", "teatree.credential_recovery", "teatree.paid_gate", "teatree.config", "teatree.utils", "teatree.types", "teatree.paths", "teatree.git_sha", "teatree.quality", "teatree.generation", "teatree.core.claim_liveness", "teatree.llm", "teatree.failure_signatures", "teatree.hooks", "teatree.skill_support", "teatree.agents.data_fence", "teatree.core.factory.health_signal", "teatree.core.backend_protocols", "teatree.core.cost", "teatree.utils.git_forge", "teatree.hooks._shell_lexer", "teatree.request_cache", "teatree.routed_oauth"]
+
+[[modules]]
+# The first-party admin dashboard — an HTTP interface over the existing
+# read-only selectors / health readers / loop-control managers. Reads the domain,
+# never the reverse; adds no second source of truth.
+path = "teatree.dash"
+layer = "interface"
+depends_on = ["teatree.generation", "teatree.core.answering.card_authority", "teatree.loop.owner_card_answer", "teatree.core.models", "teatree.core.telemetry", "teatree.skill_support", "teatree.core.mode_resolution", "teatree.loops", "teatree.utils", "teatree.config", "teatree.url_classify", "teatree.harness_skills", "teatree.loops.enable_verdict", "teatree.core.models.errors", "teatree.provisioning", "teatree.core.forge_url", "teatree.path_helpers", "teatree.request_cache", "teatree.core.modelkit", "teatree.core", "teatree.core.colleague_actions", "teatree.credential_inventory", "teatree.deployment_mode", "teatree.token_report", "teatree.token_rows", "teatree.core.factory.report", "teatree.core.cost", "teatree.core.operator_auth.dashboard_roles", "teatree.deploy_roles", "teatree.loop.question_binding_outcomes", "teatree.types", "teatree.core.owner_question_message", "teatree.loop.owner_grant_recorder"]
+
+[[modules]]
+path = "teatree.backends"
+layer = "domain"
+depends_on = ["teatree.core.colleague_actions", "teatree.core.pr_message", "teatree.core.backend_protocols", "teatree.core.models", "teatree.generation", "teatree.core", "teatree.backends.http_retry", "teatree.backends.github", "teatree.backends.gitlab", "teatree.backends.slack", "teatree.core.mode_resolution", "teatree.utils", "teatree.llm", "teatree.types", "teatree.url_classify", "teatree.visibility", "teatree.config"]
+
+[[modules]]
+path = "teatree.backends.errors"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.backends.http_retry"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.backends.pubsub"
+layer = "domain"
+depends_on = ["teatree.backends.http_retry", "teatree.types"]
+
+[[modules]]
+path = "teatree.backends.forge_pool"
+layer = "domain"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.backends.types"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.backends.slack"
+layer = "domain"
+depends_on = ["teatree.core.backend_protocols", "teatree.generation", "teatree.core", "teatree.core.models", "teatree.core.publishing.slack_blocks", "teatree.backends.http_retry", "teatree.slack_reactors", "teatree.utils", "teatree.url_classify", "teatree.paths", "teatree.types"]
+
+[[modules]]
+path = "teatree.backends.github.api"
+layer = "domain"
+depends_on = ["teatree.config", "teatree.backends.forge_pool", "teatree.core", "teatree.utils", "teatree.types", "teatree.backends.github.call_failure", "teatree.backends.github.issue_refs", "teatree.backends.github.read_targets"]
+
+[[modules]]
+path = "teatree.backends.github.call_failure"
+layer = "domain"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.backends.github.issue_refs"
+layer = "domain"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.backends.github.read_targets"
+layer = "domain"
+depends_on = ["teatree.utils", "teatree.config", "teatree.types"]
+
+[[modules]]
+path = "teatree.backends.github.reads"
+layer = "domain"
+depends_on = ["teatree.backends.errors", "teatree.backends.github.api", "teatree.utils", "teatree.types", "teatree.backends.github.call_failure", "teatree.backends.github.issue_refs"]
+
+[[modules]]
+path = "teatree.backends.github"
+layer = "domain"
+depends_on = ["teatree.core.pr_message", "teatree.core.backend_protocols", "teatree.core.evidence.forge_content", "teatree.core.intake.github_events", "teatree.backends.github.api", "teatree.backends.github.reads", "teatree.backends.types", "teatree.backends.review_requests", "teatree.core", "teatree.utils", "teatree.types", "teatree.hooks", "teatree.core.modelkit", "teatree.backends.github.issue_refs", "teatree.backends.github.call_failure"]
+
+[[modules]]
+path = "teatree.backends.gitlab.reads"
+layer = "domain"
+depends_on = ["teatree.types", "teatree.utils.gitlab_project_path"]
+
+[[modules]]
+path = "teatree.backends.gitlab"
+layer = "domain"
+depends_on = ["teatree.core.backend_protocols", "teatree.core.evidence.forge_content", "teatree.core.pr_message", "teatree.backends.gitlab.reads", "teatree.core", "teatree.core.models", "teatree.backends.errors", "teatree.backends.types", "teatree.backends.http_retry", "teatree.backends.forge_pool", "teatree.backends.slack", "teatree.llm", "teatree.forge_credentials", "teatree.backends.review_requests", "teatree.utils", "teatree.types", "teatree.url_classify", "teatree.config", "teatree.auto_tickets", "teatree.core.modelkit", "teatree.utils.gitlab_project_path"]
+
+[[modules]]
+path = "teatree.cli"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.cli.eval", "teatree.outbound_claim", "teatree.hooks", "teatree.core", "teatree.instance_id", "teatree.types", "teatree.utils", "teatree.url_classify", "teatree.backends.slack", "teatree.loop.question_click", "teatree.quality", "teatree.claude_sessions", "teatree.loop.scanners", "teatree.core.models", "teatree.agents", "teatree.core.factory.queue_stall", "teatree.backends", "teatree.harness_skills", "teatree.path_helpers", "teatree.core.telemetry", "teatree.loop.statusline", "teatree.core.publishing.slack_blocks", "teatree.backends.forge_pool", "teatree.on_behalf_gate", "teatree.provisioning", "teatree.loops", "teatree.mcp", "teatree.loop", "teatree", "teatree.loop.session_identity", "teatree.loop.preset_resolution", "teatree.backends.gitlab", "teatree.browser", "teatree.memory_audit", "teatree.git_sha", "teatree.eval", "teatree.skill_support", "teatree.loops.enable_verdict", "teatree.core.admission", "teatree.config", "teatree.generation", "teatree.self_install", "teatree.paths", "teatree.messaging", "teatree.loop.owner_identity", "teatree.core.modelkit", "teatree.llm", "teatree.loop.drain", "teatree.deploy_roles", "teatree.admin_gunicorn", "teatree.backends.github", "teatree.backends.github.api", "teatree.forge_credentials", "teatree.db.postgres", "teatree.core.cost", "teatree.core.operator_auth.dashboard_roles", "teatree.utils.gitlab_project_path", "teatree.hooks._shell_lexer", "teatree.setting_prefix", "teatree.core.worktree.venue"]
+
+[[modules]]
+path = "teatree.cli.eval"
+layer = "interface"
+depends_on = ["teatree.cli._format_opts", "teatree.utils", "teatree.core", "teatree.llm", "teatree.core.models", "teatree.agents", "teatree.config", "teatree.eval", "teatree.claude_sessions", "teatree.core.cost"]
+
+[[modules]]
+path = "teatree.cli._format_opts"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.eval"
+layer = "integration"
+depends_on = ["teatree.generation", "teatree.agents", "teatree.core", "teatree.claude_sessions", "teatree.core.modelkit", "teatree.llm", "teatree.core.models", "teatree.core.repair_loop", "teatree.pricing", "teatree.hooks", "teatree.types", "teatree.credential_config", "teatree.backends.gitlab", "teatree.quality", "teatree.paths", "teatree.utils", "teatree.config", "teatree.core.cost", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+path = "teatree.core.management"
+layer = "interface"
+depends_on = ["teatree.utils.git_forge", "teatree.core.admission", "teatree.agents.claude_lane", "teatree.on_behalf_gate", "teatree.loop.drain", "teatree.loop.statusline", "teatree.loop.scanners", "teatree.core.models", "teatree.quality", "teatree.core.modelkit", "teatree.core.forge_url", "teatree.backends", "teatree.core.notify_targets", "teatree.token_report", "teatree.core.models.errors", "teatree.loop.dispatch_gates", "teatree.loops", "teatree.types", "teatree.core.managers_task_claim", "teatree.agents", "teatree.eval", "teatree.backends.errors", "teatree.loop.self_improve", "teatree.loops.enable_verdict", "teatree.loop.owner_card_answer", "teatree.project", "teatree.backends.slack", "teatree.url_classify", "teatree.credential_config", "teatree.paths", "teatree.core.mode_resolution", "teatree.loop.session_identity", "teatree.core.publishing.slack_blocks", "teatree.visual_qa", "teatree.loop.review_request_tracker", "teatree.generation", "teatree.loop.loop_cadences", "teatree.loop.preset_resolution", "teatree.core", "teatree.credential_inventory", "teatree.core.loop_lease_manager", "teatree.core.colleague_actions", "teatree.loop", "teatree.loops.dream.pass_config", "teatree.utils", "teatree.core.session_identity", "teatree.core.repair_loop", "teatree.path_helpers", "teatree.loop.slack_answer", "teatree.git_sha", "teatree.core.managers_phase_cadence", "teatree.config", "teatree.core.managers_admission", "teatree.messaging", "teatree.visibility", "teatree.core.factory.report", "teatree.core.backend_protocols", "teatree.core.cost", "teatree.core.provision.provision_report", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+path = "teatree.loop"
+layer = "orchestration"
+depends_on = ["teatree.loop.issue_intake_build", "teatree.agents.data_fence", "teatree.core.repair_loop", "teatree.task_queues", "teatree.core.loop_lease_manager", "teatree.core", "teatree.standing_directives_cache", "teatree.core.factory.phase_task_mint", "teatree.loop.scanners", "teatree.core.managers", "teatree.backends.gitlab", "teatree.backends.github", "teatree.loops.enable_verdict", "teatree.loop.pr_ticket_index", "teatree.loop.dispatch", "teatree.core.forge_url", "teatree.loop.session_identity", "teatree.core.claim_liveness", "teatree.core.admission", "teatree.core.modelkit", "teatree.agents", "teatree.skill_support", "teatree.loop.dispatch_tables", "teatree.loop.review_done_reactions", "teatree.core.mode_resolution", "teatree.forge_credentials", "teatree.git_sha", "teatree.types", "teatree.loop.inbound_reading", "teatree.core.models.errors", "teatree.core.owner_dm.question_ticket", "teatree.loop.dispatch_gates", "teatree.loops.dream.transcript_sweep", "teatree.core.managers_task_claim", "teatree.core.managers_admission", "teatree.paths", "teatree.core.colleague_actions", "teatree.backends", "teatree.config", "teatree.core.telemetry", "teatree.utils", "teatree.loop.question_binding", "teatree.loop.rendering", "teatree.loop.review_claim_signals", "teatree.llm", "teatree.loop.statusline", "teatree.core.answering.appliers", "teatree.core.models", "teatree.messaging", "teatree.loop.drain", "teatree.request_cache", "teatree.deploy_roles", "teatree.auto_tickets", "teatree.backends.slack", "teatree.deployment_mode", "teatree.core.factory.report", "teatree.core.backend_protocols", "teatree.loop.loop_state_db"]
+
+[[modules]]
+path = "teatree.loop.statusline_palette"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.loop.statusline_render"
+layer = "domain"
+depends_on = ["teatree.loop.statusline_palette"]
+
+[[modules]]
+path = "teatree.loop.loop_cadences"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.loop.session_identity"
+layer = "domain"
+depends_on = ["teatree.core.session_identity"]
+
+[[modules]]
+# The control database backend package; its engine is the teatree.db.postgres module below.
+path = "teatree.db"
+layer = "platform"
+depends_on = []
+
+[[modules]]
+# The control database's PostgreSQL engine; it names the URL variable from its one home in config.
+path = "teatree.db.postgres"
+layer = "platform"
+depends_on = ["teatree.config"]
+
+[[modules]]
+# Pure failure-shape vocabulary shared by the reporters; imports nothing internal.
+path = "teatree.failure_signatures"
+layer = "foundation"
+depends_on = []
+
+# Dependency-free leaves a lower or sibling module reads, so each is a foundation node of its own
+# instead of a file inside the package that depends on the reader.
+[[modules]]
+path = "teatree.core.colleague_actions"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.backends.review_requests"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.agents.data_fence"
+layer = "foundation"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.agents.claude_lane"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.loop.statusline_grants"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.loop.owned_urls_hook"
+layer = "foundation"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.loop.owner_grant_recorder"
+layer = "domain"
+depends_on = ["teatree.agents", "teatree.core", "teatree.core.models", "teatree.loop.owner_identity", "teatree.loop.question_binding_outcomes", "teatree.core.modelkit", "teatree.hooks", "teatree.types", "teatree.core.backend_protocols"]
+
+# The transcript sweep and the retention classifier it reads depend on neither teatree.loop nor teatree.loops, so
+# the loop's disk ladder reaches them as domain leaves instead of through the dream loop that also uses them.
+[[modules]]
+path = "teatree.loops.dream.pass_config"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.loops.dream.transcript_files"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.loops.dream.transcript_retention"
+layer = "domain"
+depends_on = ["teatree.loops.dream.transcript_files", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.loops.dream.transcript_sweep"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.loops.dream.transcript_files", "teatree.loops.dream.transcript_retention"]
+
+[[modules]]
+# Pure routing logic (no Django, no ORM, no network), so the domain-layer answer
+# packages may consume it directly — a declared sub-node edge rather than a
+# layer violation.
+path = "teatree.loop.inbound_classifier"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.loop.issue_intake_build"
+layer = "domain"
+depends_on = ["teatree.backends.gitlab", "teatree.core", "teatree.core.backend_protocols", "teatree.loop.scanners", "teatree.utils"]
+
+[[modules]]
+# Reads one inbound message into an intent. Consumed by teatree.loop.slack_answer and
+# teatree.loop.scanners (both domain), so it is declared at domain rather than
+# inheriting orchestration from its package.
+path = "teatree.loop.inbound_reading"
+layer = "domain"
+depends_on = ["teatree.agents", "teatree.loop.inbound_classifier"]
+
+[[modules]]
+# Words a template-built owner card through the cheap model tier before it may be posted. Consumed by
+# teatree.loop.scanners (domain) and the doctor check, so it is declared at domain rather than inheriting
+# orchestration from its package, mirroring teatree.loop.inbound_reading above. The model SDK is reached
+# through importlib at call time, so this module adds no static edge to teatree.agents.
+path = "teatree.loop.owner_card_composer"
+layer = "domain"
+depends_on = ["teatree.core.answering.appliers", "teatree.core.modelkit", "teatree.core.models", "teatree.llm"]
+
+[[modules]]
+# Routes the owner cards the composer held: each hold to a coordinator through teatree.core's escalation path, with
+# its verdict fenced as data, and a card held on a fact left unchecked to the owner after the deadline. Reached by
+# name from the poster scanner, the doctor and the card-health check, like the composer it builds on.
+path = "teatree.loop.owner_card_hold"
+layer = "domain"
+depends_on = ["teatree.agents.data_fence", "teatree.core", "teatree.core.modelkit", "teatree.core.models", "teatree.core.models.errors", "teatree.core.owner_dm.question_ticket", "teatree.loop.owner_card_composer"]
+
+[[modules]]
+# Which queued DeferredQuestion a Slack reply answers. Consumed by BOTH consumers of
+# the PendingChatInjection queue — teatree.loop.slack_answer and teatree.loop.scanners
+# (both domain) — which is the point: one binder, so their reply->question join cannot
+# drift. Declared at domain rather than inheriting orchestration from its package,
+# mirroring teatree.loop.inbound_reading above.
+path = "teatree.loop.question_binding"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.core.answering.appliers", "teatree.core.answering.card_authority", "teatree.core.models", "teatree.core.notify_targets", "teatree.core.owner_question_message", "teatree.loop.inbound_reading", "teatree.loop.owner_grant_recorder", "teatree.loop.owner_identity", "teatree.loop.question_binding_outcomes", "teatree.utils", "teatree.types", "teatree.core.backend_protocols"]
+
+[[modules]]
+# A tap on a card's option button: the card it answers and the line a tap that changes nothing gets. Beside the binder,
+# whose answer seam it applies a tap through; read by the Slack listener.
+path = "teatree.loop.question_click"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.core.admission", "teatree.core.managers_task_claim", "teatree.core.mode_resolution", "teatree.core.modelkit", "teatree.core.models", "teatree.core.notify_targets", "teatree.core.owner_question_message", "teatree.loop.owner_identity", "teatree.loop.question_binding", "teatree.loop.question_binding_outcomes", "teatree.loop.question_tap", "teatree.utils", "teatree.types", "teatree.core.backend_protocols"]
+
+[[modules]]
+# An owner card answered from a person's own session, over the binder's answer seam. Read by the questions command and
+# by the MCP question_answer tool, so one function closes the card for both.
+path = "teatree.loop.owner_card_answer"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.core.answering.card_authority", "teatree.core.models", "teatree.core.notify_targets", "teatree.core.session_identity", "teatree.loop.question_binding", "teatree.loop.question_binding_outcomes"]
+
+[[modules]]
+# The button tap an interaction reports, beside the binder at the same layer.
+path = "teatree.loop.question_tap"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.core.models", "teatree.core.owner_question_message"]
+
+[[modules]]
+# The results of binding a reply to a card, kept beside the binder at the same layer.
+path = "teatree.loop.question_binding_outcomes"
+layer = "domain"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+# Who the configured Slack owner is, and which senders and stored DM rows are theirs. Read by
+# the recorder and every consumer of stored rows (teatree.loop.scanners, teatree.loop.slack_answer,
+# teatree.loop.question_binding — all domain) and by the CLI drain, so it is declared at domain
+# rather than inheriting orchestration from its package, mirroring teatree.loop.question_binding.
+path = "teatree.loop.owner_identity"
+layer = "domain"
+depends_on = ["teatree.core.operator_auth.registered_slack_people", "teatree.utils", "teatree.types"]
+
+[[modules]]
+path = "teatree.core.operator_auth.registered_slack_people"
+layer = "domain"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+# Who may answer a question: its recipient, the person who asked for its ticket, or an admin. Asked by the Slack reply
+# binder (teatree.loop.question_binding) and by the MCP access table, so one rule answers both.
+path = "teatree.core.answering.card_authority"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.core.models", "teatree.core.notify_targets", "teatree.types"]
+
+[[modules]]
+# Hands each answered card to the applier its overlay registered; read by the answer seam in teatree.loop.question_binding.
+path = "teatree.core.answering.appliers"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.core.models", "teatree.utils", "teatree.types"]
+
+[[modules]]
+path = "teatree.core.notify_targets"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.core.owner_dm.question_ticket", "teatree.core.operator_auth.registered_slack_people", "teatree.utils", "teatree.config", "teatree.types", "teatree.core.backend_protocols"]
+
+[[modules]]
+path = "teatree.core.owner_dm.question_ticket"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.core.models", "teatree.utils"]
+
+[[modules]]
+path = "teatree.loop.loop_scoping"
+layer = "domain"
+depends_on = ["teatree.core.loop_lease_manager", "teatree.loop.session_identity", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.loop.statusline_loop_chunks"
+layer = "domain"
+depends_on = ["teatree.loop.loop_scoping", "teatree.loop.statusline_palette"]
+
+[[modules]]
+# The drain gate's ORM-level read and write, so the domain-layer statusline can show a deploy drain.
+path = "teatree.loop.drain"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.config", "teatree.core.claim_liveness", "teatree.generation"]
+
+[[modules]]
+path = "teatree.loop.statusline_loops"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.loop.drain", "teatree.loop.loop_cadences", "teatree.loop.loop_scoping", "teatree.loop.session_identity", "teatree.loop.statusline_loop_chunks", "teatree.loop.statusline_palette", "teatree.loop.statusline_grants", "teatree.config", "teatree.core.managers", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.loop.statusline"
+layer = "domain"
+depends_on = ["teatree.loop.statusline_loops", "teatree.loop.statusline_render"]
+
+[[modules]]
+path = "teatree.loop.url_specificity"
+layer = "domain"
+depends_on = []
+
+[[modules]]
+path = "teatree.loop.review_request_tracker"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.utils"]
+
+[[modules]]
+path = "teatree.loop.dispatch_tables"
+layer = "domain"
+depends_on = ["teatree.core.modelkit"]
+
+[[modules]]
+path = "teatree.loop.pr_ticket_index"
+layer = "domain"
+depends_on = ["teatree.loop.dispatch_tables", "teatree.utils", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.loop.review_claim_signals"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.loop.loop_state_db", "teatree.types", "teatree.scan_signal", "teatree.core.backend_protocols"]
+
+[[modules]]
+path = "teatree.loop.review_done_reactions"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.loop.review_claim_signals", "teatree.loop.review_request_tracker", "teatree.core.colleague_actions", "teatree.utils", "teatree.types", "teatree.core.backend_protocols"]
+
+[[modules]]
+path = "teatree.loop.loop_state_db"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.request_cache"]
+
+[[modules]]
+path = "teatree.loops.enable_verdict"
+layer = "domain"
+depends_on = ["teatree.core.mode_resolution", "teatree.core.models", "teatree.loop.loop_state_db", "teatree.request_cache"]
+
+[[modules]]
+path = "teatree.core.mode_resolution"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.loop.preset_resolution", "teatree.core.session_identity", "teatree.request_cache", "teatree.core.colleague_actions", "teatree.personal_actions"]
+
+[[modules]]
+# The Session+Task mint for phases the FSM scheduler does not cover, moved down
+# from the retired teatree.loop.persistence_phase_task so
+# teatree.core.escalation.raise_card can dispatch a Task without reaching UP into
+# teatree.loop. Its own narrow leaf, like teatree.core.mode_resolution above, so a
+# caller takes this ONE edge rather than a package-wide one onto teatree.core.
+path = "teatree.core.factory.phase_task_mint"
+layer = "domain"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.loop.preset_resolution"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.core.modelkit", "teatree.request_cache"]
+
+[[modules]]
+path = "teatree.loop.scanners"
+layer = "domain"
+depends_on = ["teatree.agents", "teatree.core.intake.github_events", "teatree.generation", "teatree.token_report", "teatree.loop.ticket_steer", "teatree.core.forge_url", "teatree.loop.inbound_reading", "teatree.loop.question_binding", "teatree.loop.owner_identity", "teatree.core", "teatree.core.modelkit", "teatree.core.models", "teatree.core.models.errors", "teatree.backends", "teatree.backends.errors", "teatree.backends.gitlab", "teatree.backends.github", "teatree.backends.slack", "teatree.loop.url_specificity", "teatree.loop.review_claim_signals", "teatree.loop.review_done_reactions", "teatree.loop.review_request_tracker", "teatree.loop.pr_ticket_index", "teatree.loop.inbound_reading", "teatree.loop.owner_grant_recorder", "teatree.on_behalf_gate", "teatree.slack_mrkdwn", "teatree.dream_constants", "teatree.config", "teatree.forge_credentials", "teatree.instance_id", "teatree.agents.data_fence", "teatree.utils", "teatree.url_classify", "teatree.core.colleague_actions", "teatree.quality", "teatree.docs_refresh_batch", "teatree.loop.owned_urls_hook", "teatree.skill_support", "teatree.types", "teatree.visibility", "teatree.auto_tickets", "teatree.pickup_window", "teatree.core.factory.health_signal", "teatree.core.factory.report", "teatree.core.backend_protocols", "teatree.core.evidence.forge_content", "teatree.scan_signal", "teatree.backends.pubsub", "teatree.core.factory.phase_task_mint"]
+
+[[modules]]
+path = "teatree.loop.dispatch_reducer"
+layer = "domain"
+depends_on = ["teatree.core.modelkit", "teatree.loop.scanners", "teatree.loop.dispatch_tables", "teatree.url_classify"]
+
+[[modules]]
+path = "teatree.loop.dispatch_gates"
+layer = "domain"
+depends_on = ["teatree.core.models", "teatree.core.modelkit", "teatree.backends", "teatree.loop.scanners", "teatree.loop.dispatch_tables", "teatree.loop.dispatch_reducer", "teatree.loop.review_claim_signals"]
+
+[[modules]]
+path = "teatree.loop.dispatch"
+layer = "domain"
+depends_on = ["teatree.loop.scanners", "teatree.loop.dispatch_tables", "teatree.loop.dispatch_reducer", "teatree.loop.dispatch_gates"]
+
+[[modules]]
+path = "teatree.loop.self_improve.detector_report"
+layer = "domain"
+depends_on = ["teatree.scan_signal"]
+
+[[modules]]
+path = "teatree.loop.self_improve"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.core.admission", "teatree.core.factory.queue_stall", "teatree.core.models", "teatree.loop.scanners", "teatree.loop.statusline_render", "teatree.core.telemetry", "teatree.core.modelkit", "teatree.core.repair_loop", "teatree.llm", "teatree.utils", "teatree.config", "teatree.agents.data_fence", "teatree.core.loop_lease_liveness", "teatree.deployment_mode", "teatree.core.factory.report", "teatree.loop.self_improve.detector_report", "teatree.core.backend_protocols"]
+
+[[modules]]
+path = "teatree.loop.rendering_items"
+layer = "domain"
+depends_on = ["teatree.url_classify"]
+
+[[modules]]
+path = "teatree.loop.rendering_dms"
+layer = "domain"
+depends_on = ["teatree.loop.dispatch"]
+
+[[modules]]
+path = "teatree.loop.rendering_classification"
+layer = "domain"
+depends_on = ["teatree.loop.dispatch", "teatree.loop.rendering_dms", "teatree.loop.rendering_items", "teatree.loop.statusline"]
+
+[[modules]]
+path = "teatree.loop.rendering_permalinks"
+layer = "domain"
+depends_on = ["teatree.loop.dispatch", "teatree.loop.rendering_classification", "teatree.utils", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.loop.rendering_zones"
+layer = "domain"
+depends_on = ["teatree.loop.rendering_classification", "teatree.loop.rendering_dms", "teatree.loop.rendering_items", "teatree.loop.statusline", "teatree.loop.statusline_render", "teatree.url_classify"]
+
+[[modules]]
+path = "teatree.loop.rendering"
+layer = "domain"
+depends_on = ["teatree.core", "teatree.core.models", "teatree.loop.dispatch", "teatree.loop.pr_ticket_index", "teatree.loop.statusline", "teatree.loop.rendering_classification", "teatree.loop.rendering_items", "teatree.loop.rendering_permalinks", "teatree.loop.rendering_zones", "teatree.utils", "teatree.core.cost"]
+
+[[modules]]
+path = "teatree.loop.ticket_steer"
+layer = "domain"
+depends_on = ["teatree.agents", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.loop.slack_answer"
+layer = "domain"
+depends_on = ["teatree.loop.ticket_steer", "teatree.core.modelkit", "teatree.core.admission", "teatree.core.managers_admission", "teatree.core.managers_issue_match", "teatree.loop.inbound_reading", "teatree.loop.inbound_classifier", "teatree.loop.question_binding", "teatree.loop.owner_identity", "teatree.agents", "teatree.backends.slack", "teatree.core", "teatree.core.models", "teatree.loop.inbound_classifier", "teatree.loop.inbound_reading", "teatree.loop.self_improve", "teatree.loop.statusline", "teatree.url_classify", "teatree.utils", "teatree.agents.data_fence", "teatree.llm", "teatree.types", "teatree.core.factory.health_signal", "teatree.core.backend_protocols", "teatree.loop.owner_grant_recorder", "teatree.credential_inventory"]
+
+[[modules]]
+path = "teatree.loops"
+layer = "orchestration"
+depends_on = ["teatree.loop", "teatree.loops.slack_catchup_job", "teatree.loop.dispatch", "teatree.core.colleague_actions", "teatree.hooks", "teatree.loop.scanners", "teatree.core.managers", "teatree.dream_constants", "teatree.core.models", "teatree.eval", "teatree.core.loop_lease_manager", "teatree.loop.statusline_loops", "teatree.types", "teatree.loop.loop_cadences", "teatree.config", "teatree.loops.dream.transcript_retention", "teatree.core.managers_task_claim", "teatree.core.modelkit", "teatree.core.admission_pressure", "teatree.core.admission.generation_admission", "teatree.agents", "teatree.utils", "teatree.loop.preset_resolution", "teatree.loops.dream.pass_config", "teatree.core.session_identity", "teatree.core.forge_url", "teatree.core.managers_admission", "teatree.backends", "teatree.credential_recovery", "teatree.paths", "teatree.task_queues", "teatree.memory_audit", "teatree.request_cache", "teatree.core.loop_lease_liveness", "teatree.loop.dispatch_tables", "teatree.core.mode_resolution", "teatree.path_helpers", "teatree.core.models.errors", "teatree.skill_support", "teatree.loop.slack_answer", "teatree.loop.statusline", "teatree.paid_gate", "teatree.core.claim_liveness", "teatree.loop.self_improve", "teatree.core", "teatree.loops.enable_verdict", "teatree.backends.slack", "teatree.loops.dream.transcript_files", "teatree.core.answering.appliers", "teatree.deployment_mode", "teatree.loop.owner_identity", "teatree.visibility", "teatree.auto_tickets", "teatree.core.factory.report", "teatree.core.factory.health_signal", "teatree.core.backend_protocols", "teatree.core.admission", "teatree.credential_inventory", "teatree.personal_actions"]
+
+[[modules]]
+path = "teatree.loops.slack_catchup_job"
+layer = "orchestration"
+depends_on = ["teatree.slack_catchup", "teatree.core.notify_targets", "teatree.loop.scanners", "teatree.types", "teatree.paths", "teatree.core", "teatree.backends.slack", "teatree.loop.owner_identity"]
+
+[[modules]]
+path = "teatree.slack_catchup"
+depends_on = ["teatree.backends.slack", "teatree.types"]
+visibility = ["teatree.loops.slack_catchup_job"]
+
+[[modules]]
+path = "teatree.browser"
+layer = "integration"
+depends_on = ["teatree.path_helpers", "teatree.utils", "teatree.core.loop_lease_liveness"]
+
+[[modules]]
+path = "teatree.visual_qa"
+layer = "integration"
+depends_on = ["teatree.browser", "teatree.visual_qa_server", "teatree.utils", "teatree.core", "teatree.types"]
+
+[[modules]]
+path = "teatree.visual_qa_server"
+layer = "integration"
+depends_on = ["teatree.config", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.instance_id"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.generation"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.git_sha"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.on_behalf_gate"
+layer = "platform"
+depends_on = []
+
+[[modules]]
+path = "teatree.messaging"
+layer = "integration"
+depends_on = ["teatree.core.backend_protocols", "teatree.core", "teatree.core.modelkit", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.outbound_claim"
+layer = "integration"
+depends_on = ["teatree.core.models", "teatree.core.session_identity", "teatree.utils"]
+
+[[modules]]
+path = "teatree.slack_mrkdwn"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+# The one "who holds this emoji" decision; the loop, the Slack backend and its identity all read it.
+path = "teatree.slack_reactors"
+layer = "foundation"
+depends_on = ["teatree.types"]
+
+[[modules]]
+path = "teatree.settings"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.paths", "teatree.task_queues", "teatree.operators.sign_in_backend", "teatree.seam_default.overlay_settings", "teatree.django_secret_key", "teatree.core.factory.report"]
+
+[[modules]]
+path = "teatree.cli_reference"
+layer = "interface"
+depends_on = ["teatree.cli"]
+
+[[modules]]
+path = "teatree.standing_directives_cache"
+layer = "foundation"
+depends_on = ["teatree.paths"]
+
+[[modules]]
+path = "teatree.url_classify"
+layer = "platform"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.memory_audit"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.quality"
+layer = "foundation"
+depends_on = ["teatree.paths", "teatree.utils", "teatree.visibility", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+path = "browser"
+layer = "interface"
+depends_on = ["teatree.cli", "teatree.config", "teatree.core.management", "teatree.browser", "teatree.core.models", "teatree.visual_qa", "teatree.types", "teatree.core", "teatree.visual_qa_server", "teatree.utils"]
+
+[[modules]]
+path = "dash"
+layer = "interface"
+depends_on = ["teatree.dash", "teatree.core.models", "teatree", "teatree.visual_qa_server", "teatree.loops", "teatree.core", "teatree.provisioning", "teatree.harness_skills", "teatree.config", "teatree.core.modelkit", "teatree.ops.models", "teatree.core.loop_lease_manager"]
+
+[[modules]]
+path = "t3_bootstrap"
+layer = "interface"
+depends_on = ["teatree.cli"]
+
+[[modules]]
+path = "teatree"
+layer = "foundation"
+depends_on = ["teatree.project", "teatree.utils"]
+
+[[modules]]
+path = "teatree.urls"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.operators.forge_sign_in", "teatree.user_secrets"]
+
+[[modules]]
+path = "teatree.wsgi"
+layer = "interface"
+depends_on = ["teatree.deploy_roles", "teatree.utils"]
+
+[[modules]]
+path = "teatree.slack_bot._http"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.operators.active_operator"
+layer = "interface"
+depends_on = ["teatree.operators.operator_link", "teatree.core"]
+
+[[modules]]
+path = "teatree.ops.admin"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.core"]
+
+[[modules]]
+path = "teatree.llm.agent_models"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.agent_sandbox.kube_api"
+layer = "interface"
+depends_on = ["teatree.core"]
+
+[[modules]]
+path = "teatree.agent_sandbox"
+layer = "interface"
+depends_on = ["teatree.generation", "teatree.skill_support", "teatree.session_guard.command_inventory", "teatree.forge_client.forge_read", "teatree.seam_default.repos", "teatree.merge_gates.ci_head_pipeline", "teatree.agent_sandbox.kube_api", "teatree.paths", "teatree.secret_store.secret_registry", "teatree.seam_default.credentials", "teatree.ticket_database", "teatree.forge_identity.forge_auth", "teatree.box_probe.box_probe_rows", "teatree.utils.gitlab_project_path", "teatree.secret_store.factory_secrets", "teatree.forge_writer", "teatree.forge_writer.rules", "teatree.ops.models", "teatree.cleanup_proof.live_remote", "teatree.forge_identity", "teatree.forge_identity.introspect", "teatree.secret_store.pass_store", "teatree.seam_default.overlay_settings", "teatree.merge_gates.mandatory_e2e_ticket_repos", "teatree.ticket_intake.factory_instance", "teatree.approvals.authorizing_verdict", "teatree.agents", "teatree.mcp", "teatree.utils", "teatree.git_sha", "teatree.config", "teatree.hooks", "teatree.backends.errors", "teatree.core", "teatree.quality", "teatree.eval", "teatree.core.models", "teatree.core.modelkit", "teatree.llm", "teatree.core.forge_url", "teatree.owner_asks.owner_ask_pointer", "teatree.deploy_layout", "teatree.deploy_roles", "teatree.core.managers_admission", "teatree.core.managers_task_claim", "teatree.types", "teatree.core.backend_protocols", "teatree.utils.git_forge", "teatree.seam_default.e2e_repo"]
+
+[[modules]]
+path = "teatree.ops.apps"
+layer = "interface"
+depends_on = ["teatree.box_probe.write_window_guard", "teatree.core.modelkit", "teatree.loops", "teatree.ops.models", "teatree.secret_store.secret_manager", "teatree.utils"]
+
+[[modules]]
+path = "teatree.smoke.connector_probes"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_effect_checks", "teatree.smoke.coordinator_probes", "teatree.smoke.live_probes", "teatree.smoke.worker_host_probes", "teatree.smoke.worker_probes", "teatree.smoke.mcp_access_probe", "teatree.smoke.previous_run_probe", "teatree.smoke.colleague_review_probe", "teatree.smoke.smoke_scenario_checks", "teatree.smoke.smoke_scenario_probes", "teatree.loop"]
+
+[[modules]]
+path = "teatree.smoke.slack_user_read"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.seam_default.registry", "teatree.smoke.smoke_rubric", "teatree.types", "teatree.core"]
+
+[[modules]]
+path = "teatree.approvals.authorizing_verdict"
+layer = "interface"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.ticket_intake.backlog_handover"
+layer = "interface"
+depends_on = ["teatree.seam_default.repos", "teatree.seam_default.credentials", "teatree.ticket_intake.factory_instance", "teatree.ticket_intake.factory_presence", "teatree.forge_writes.bot_authored_repos", "teatree.forge_client.gitlab_issues", "teatree.utils", "teatree.core.models", "teatree.core", "teatree.visibility"]
+
+[[modules]]
+path = "teatree.boot.agent_home"
+layer = "interface"
+depends_on = ["teatree.cli", "teatree.boot.init_step_limits", "teatree.path_helpers", "teatree.provisioning", "teatree.config", "teatree.core", "teatree.llm", "teatree.deploy_layout"]
+
+[[modules]]
+path = "teatree.boot.init_step_limits"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.boot.boot_converge"
+layer = "interface"
+depends_on = ["teatree.operators.first_admin", "teatree.ops.models", "teatree.box_probe.critical_workflows", "teatree.boot.fleet_split", "teatree.boot.agent_home", "teatree.boot.init_step_limits", "teatree.owner_asks.owner_ask_settings", "teatree.boot.boot_model_lane", "teatree.boot.commit_identity_boot", "teatree.core.models", "teatree.core.modelkit", "teatree.config", "teatree.boot.boot_identity_steps", "teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.boot.boot_identity_steps"
+layer = "interface"
+depends_on = ["teatree.boot.commit_identity_boot", "teatree.core"]
+
+[[modules]]
+path = "teatree.box_probe.critical_workflows"
+layer = "interface"
+depends_on = ["teatree.boot.boot_model_lane", "teatree.box_probe.box_probe_rows", "teatree.seam_default.credentials", "teatree.box_probe.on_behalf_probe", "teatree.owner_asks.owner_ask_settings", "teatree.box_probe.owner_message_filing_probe", "teatree.core", "teatree.core.modelkit", "teatree.core.models", "teatree.core.notify_targets", "teatree.config", "teatree.loops.enable_verdict", "teatree.loop.loop_state_db", "teatree.credential_config", "teatree.credential_inventory", "teatree.utils"]
+
+[[modules]]
+path = "teatree.boot.fleet_split"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.boot.boot_model_lane"
+layer = "interface"
+depends_on = ["teatree.credential_config", "teatree.core.models", "teatree.config", "teatree.deploy_roles", "teatree.secret_store.secret_manager", "teatree.secret_store.secret_registry"]
+
+[[modules]]
+path = "teatree.boot.commit_identity_boot"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.forge_identity", "teatree.forge_identity.introspect", "teatree.ops.models", "teatree.operators.operator_handle", "teatree.core.models", "teatree.core", "teatree.utils", "teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.box_probe.box_pressure_evidence"
+layer = "interface"
+depends_on = ["teatree.loop.self_improve", "teatree.utils"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.box_probe.critical_workflows", "teatree.box_probe.box_probe_model", "teatree.box_probe.box_probe_rows", "teatree.box_probe.box_probe_schema", "teatree.box_probe.connector_preflight", "teatree.seam_default.credentials", "teatree.utils.exception_chain", "teatree.forge_identity.forge_auth", "teatree.forge_writer", "teatree.box_probe.box_probe_work", "teatree.box_probe.box_probe_followup", "teatree.agent_sandbox", "teatree.forge_identity", "teatree.box_probe.box_probe_operators", "teatree.utils", "teatree.backends.http_retry", "teatree.core", "teatree.provisioning", "teatree.loops", "teatree.skill_support", "teatree.backends", "teatree.loops.enable_verdict", "teatree.box_probe.box_probe_loops", "teatree.box_probe.box_probe_secrets", "teatree.box_probe.box_probe_mode"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_work"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.owner_asks", "teatree.started_tickets", "teatree.core.models", "teatree.seam_default.credentials", "teatree.agents"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_secrets"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.secret_store.secret_manager", "teatree.credential_config", "teatree.boot.boot_model_lane", "teatree.utils"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_followup"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.seam_default.credentials", "teatree.box_probe.box_probe_rows", "teatree.backends.http_retry", "teatree.core", "teatree.config"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_model"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.seam_default.credentials", "teatree.agents", "teatree.utils", "teatree.credential_config", "teatree.llm", "teatree.paid_gate", "teatree.config", "teatree.boot.boot_model_lane"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_operators"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.operators.operator_link"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_loops"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.box_probe.loop_drift", "teatree.loops.enable_verdict", "teatree.loops", "teatree.ops.models"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_mode"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.core", "teatree.deployment_mode", "teatree.loops.enable_verdict", "teatree.seam_default.credentials", "teatree.core.mode_resolution", "teatree.forge_credentials"]
+
+[[modules]]
+path = "teatree.box_probe.loop_drift"
+layer = "interface"
+depends_on = ["teatree.core.models", "teatree.loops.enable_verdict", "teatree.loops", "teatree.boot.fleet_split"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_rows"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.box_probe.box_names"
+layer = "interface"
+depends_on = ["teatree.core.models", "teatree.core", "teatree.loops", "teatree.config"]
+
+[[modules]]
+path = "teatree.box_probe.box_probe_schema"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_names", "teatree.box_probe.box_probe_rows", "teatree.core.process_freshness", "teatree.core.schema_readiness"]
+
+[[modules]]
+path = "teatree.source_activity.job_reactions"
+layer = "interface"
+depends_on = ["teatree.loop.scanners", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.colleague_review.broadcast_links"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.url_classify", "teatree.types", "teatree.core.factory.health_signal", "teatree.loop.scanners"]
+
+[[modules]]
+path = "teatree.colleague_review.broadcast_ownership"
+layer = "interface"
+depends_on = ["teatree.forge_client.trusted_forge", "teatree.url_classify", "teatree.core", "teatree.loop.scanners"]
+
+[[modules]]
+path = "teatree.session_guard.canary"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.core.modelkit", "teatree.core.models", "teatree.core"]
+
+[[modules]]
+path = "teatree.cleanup_proof"
+layer = "interface"
+depends_on = ["teatree.cleanup_proof.live_remote", "teatree.core.models", "teatree.utils", "teatree.core", "teatree.core.worktree.venue", "teatree.config"]
+
+[[modules]]
+path = "teatree.cleanup_proof.listing_cache"
+layer = "interface"
+depends_on = ["teatree.paths"]
+
+[[modules]]
+path = "teatree.merge_gates.ci_head_pipeline"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.merge_gates.ci_testing_evidence"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.merge_gates.ci_head_pipeline", "teatree.seam_default.repos", "teatree.merge_gates.mandatory_e2e_ticket_repos", "teatree.core.modelkit", "teatree.agents", "teatree.backends.gitlab", "teatree.core", "teatree.utils", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.cleanup_proof.live_remote"
+layer = "interface"
+depends_on = ["teatree.cleanup_proof.listing_cache", "teatree.utils"]
+
+[[modules]]
+path = "teatree.session_guard.cli_launcher"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.brief_fencing.cold_review_result"
+layer = "interface"
+depends_on = ["teatree.brief_fencing.untrusted_text", "teatree.core.modelkit", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.session_guard.command_inventory"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.seam_default.playwright_pin"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.utils"]
+
+[[modules]]
+path = "teatree.seam_default.e2e_repo"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.seam_default.repos"]
+
+[[modules]]
+path = "teatree.seam_default.repos"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.utils.gitlab_project_path", "teatree.config", "teatree.deployment_mode", "teatree.utils"]
+
+[[modules]]
+path = "teatree.box_probe.connector_preflight"
+layer = "interface"
+depends_on = ["teatree.core"]
+
+[[modules]]
+path = "teatree.ops.context_processors"
+layer = "interface"
+depends_on = ["teatree.dash"]
+
+[[modules]]
+path = "teatree.seam_default.credentials"
+layer = "interface"
+depends_on = ["teatree.backends.github", "teatree.secret_store.pass_store", "teatree.seam_default.registry_keys", "teatree.config", "teatree.forge_credentials", "teatree.core", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_critic.critic_contract"
+layer = "interface"
+depends_on = ["teatree.agent_sandbox", "teatree.merge_gates.delta_carryover", "teatree.forge_client.gitlab_merge_request", "teatree.merge_critic.critic_lineage", "teatree.brief_fencing.untrusted_text", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_critic.critic_first_run"
+layer = "interface"
+depends_on = ["teatree.merge_gates.merge_gates", "teatree.core.models", "teatree.core", "teatree.loop.scanners", "teatree.core.modelkit"]
+
+[[modules]]
+path = "teatree.merge_critic.critic_lineage"
+layer = "interface"
+depends_on = ["teatree.merge_gates.merge_gates", "teatree.core", "teatree.utils", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_critic.critic_refusals"
+layer = "interface"
+depends_on = ["teatree.merge_critic.critic_retry", "teatree.core.models", "teatree.core.modelkit"]
+
+[[modules]]
+path = "teatree.merge_critic.critic_retry"
+layer = "interface"
+depends_on = ["teatree.merge_gates.merge_gates", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_critic.critic_rounds"
+layer = "interface"
+depends_on = ["teatree.merge_gates.merge_gates", "teatree.ops.models", "teatree.merge_critic.critic_refusals", "teatree.core.models", "teatree.core", "teatree.core.modelkit", "teatree.loop.scanners", "teatree.merge_gates.followup_signal"]
+
+[[modules]]
+path = "teatree.seam_default.declared_trunk"
+layer = "interface"
+depends_on = ["teatree.seam_default.repos"]
+
+[[modules]]
+path = "teatree.merge_gates.delta_carryover"
+layer = "interface"
+depends_on = ["teatree.approvals.authorizing_verdict", "teatree.core.models", "teatree.types", "teatree.core", "teatree.utils"]
+
+[[modules]]
+path = "teatree.session_guard.destination_proof"
+layer = "interface"
+depends_on = ["teatree.session_guard.command_inventory", "teatree.session_guard.shell_segments", "teatree.session_guard.shell_argv", "teatree.agents", "teatree.utils"]
+
+[[modules]]
+path = "teatree.credential_dispatch"
+layer = "interface"
+depends_on = ["teatree.llm", "teatree.credential_config", "teatree.agents", "teatree.utils", "teatree.config"]
+
+[[modules]]
+path = "teatree.merge_gates.e2e_need_assessor"
+layer = "interface"
+depends_on = ["teatree.credential_dispatch", "teatree.core", "teatree.llm", "teatree.agents", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_gates.e2e_need_paths"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.visual_qa", "teatree.utils"]
+
+[[modules]]
+path = "teatree.session_guard.embedded_programs"
+layer = "interface"
+depends_on = ["teatree.session_guard.shell_segments", "teatree.session_guard.command_inventory", "teatree.session_guard.cli_launcher", "teatree.session_guard.git_commands", "teatree.agents"]
+
+[[modules]]
+path = "teatree.utils.exception_chain"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_writes.factory_bot_authored"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.utils"]
+
+[[modules]]
+path = "teatree.started_tickets.factory_branch"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.config", "teatree.core", "teatree.utils", "teatree.core.models", "teatree.started_tickets.title_shape", "teatree.forge_client.carried_branch_read", "teatree.forge_writer.rules", "teatree.agent_sandbox", "teatree.utils.git_forge"]
+
+[[modules]]
+path = "teatree.started_tickets.title_shape"
+layer = "interface"
+depends_on = ["teatree.types"]
+
+[[modules]]
+path = "teatree.ticket_intake.factory_instance"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.operators.operator_handle", "teatree.secret_store.secret_registry", "teatree.types", "teatree.core", "teatree.visibility", "teatree.core.factory.health_signal", "teatree.ops.models"]
+
+[[modules]]
+path = "teatree.ticket_intake.instance_label_backfill"
+layer = "interface"
+depends_on = ["teatree.ticket_intake.factory_instance", "teatree.forge_writes.bot_authored_repos", "teatree.forge_client.gitlab_issues", "teatree.source_activity.actors", "teatree.utils", "teatree.types", "teatree.core"]
+
+[[modules]]
+path = "teatree.merge_gates.factory_mr_facts"
+layer = "interface"
+depends_on = ["teatree.merge_gates.delta_carryover", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.merge_gate_rows", "teatree.merge_gates.merge_gates", "teatree.merge_gates.resurrected_tests", "teatree.merge_gates.work_in_flight", "teatree.core.models", "teatree.types", "teatree.core", "teatree.loop.scanners", "teatree.utils", "teatree.merge_gates.merge_e2e"]
+
+[[modules]]
+path = "teatree.ticket_intake.factory_presence"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.ticket_intake.factory_instance", "teatree.forge_client.gitlab_issues", "teatree.forge_writes.factory_bot_authored", "teatree.seam_default.repos", "teatree.ticket_intake.intake_routing", "teatree.ops.models", "teatree.source_activity.actors", "teatree.core", "teatree.core.models", "teatree.utils", "teatree.loop.scanners", "teatree.types", "teatree.visibility", "teatree.config"]
+
+[[modules]]
+path = "teatree.secret_store.factory_secrets"
+layer = "interface"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.brief_fencing.fenced_briefs"
+layer = "interface"
+depends_on = ["teatree.brief_fencing.untrusted_text", "teatree.ops.models", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.colleague_review.first_review_request"
+layer = "interface"
+depends_on = ["teatree.core.colleague_actions", "teatree.forge_client.gitlab_merge_request", "teatree.seam_default.credentials", "teatree.core.models", "teatree.loop.scanners", "teatree.core.modelkit", "teatree.types", "teatree.config", "teatree.core.mode_resolution", "teatree.core"]
+
+[[modules]]
+path = "teatree.seam_default.followup_jobs"
+layer = "interface"
+depends_on = ["teatree.owner_asks.planning_questions", "teatree.owner_asks.coordinator_watch", "teatree.merge_gates.own_mr_merge", "teatree.approvals.owner_reviewer", "teatree.colleague_review.review_rerequest", "teatree.seam_default.credentials", "teatree.merge_critic.critic_first_run", "teatree.scorecard", "teatree.smoke.smoke_followup", "teatree.owner_asks", "teatree.core", "teatree.config", "teatree.loop.scanners", "teatree.seam_default.repos"]
+
+[[modules]]
+path = "teatree.forge_identity.confirmed_read"
+layer = "interface"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_identity.forge_auth"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.forge_identity.confirmed_read", "teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_client.forge_branch_index"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.utils", "teatree.core"]
+
+[[modules]]
+path = "teatree.forge_client.forge_download"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_identity"
+layer = "interface"
+depends_on = ["teatree.hooks", "teatree.config", "teatree.core.models", "teatree.forge_identity.introspection", "teatree.ops.models", "teatree.operators.operator_handle", "teatree.forge_writes.request", "teatree.seam_default.credentials", "teatree.box_probe.box_probe_rows", "teatree.forge_writer", "teatree.forge_writes.bot_authored_repos", "teatree.forge_writes", "teatree.forge_writer.gitlab_write_routing", "teatree.forge_identity.deployed_role", "teatree.utils.gitlab_project_path", "teatree.forge_identity.agreements", "teatree.secret_store.factory_secrets", "teatree.forge_identity.introspect", "teatree.forge_identity.entries", "teatree.secret_store.secret_value", "teatree.utils", "teatree.failure_signatures", "teatree.core.session_identity", "teatree.core", "teatree.deploy_roles", "teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.forge_identity.entries"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_identity.agreements"
+layer = "interface"
+depends_on = ["teatree.utils.gitlab_project_path", "teatree.seam_default.registry"]
+
+[[modules]]
+path = "teatree.forge_identity.expected_levels"
+layer = "interface"
+depends_on = ["teatree.forge_writer.rules", "teatree.forge_writes.bot_authored_repos"]
+
+[[modules]]
+path = "teatree.forge_identity.introspect"
+layer = "interface"
+depends_on = ["teatree.forge_client.pool", "teatree.seam_default.overlay_settings"]
+
+[[modules]]
+path = "teatree.forge_identity.introspect_github"
+layer = "interface"
+depends_on = ["teatree.forge_client.pool", "teatree.forge_identity.introspect", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_identity.introspection"
+layer = "interface"
+depends_on = ["teatree.forge_identity.introspect", "teatree.forge_identity.introspect_github"]
+
+[[modules]]
+path = "teatree.forge_client.carried_branch_read"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.forge_client.trusted_forge", "teatree.core", "teatree.utils", "teatree.utils.gitlab_project_path", "teatree.backends.gitlab"]
+
+[[modules]]
+path = "teatree.forge_client.forge_merged_lookup"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.forge_client.trusted_forge", "teatree.core", "teatree.utils", "teatree.backends.gitlab"]
+
+[[modules]]
+path = "teatree.forge_client.pool"
+layer = "interface"
+depends_on = ["teatree.backends.http_retry"]
+
+[[modules]]
+path = "teatree.box_probe.forge_reach_record"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_identity.forge_read_login"
+layer = "interface"
+depends_on = ["teatree.forge_identity.forge_auth", "teatree.ops.models", "teatree.forge_client.pool", "teatree.forge_identity.agreements", "teatree.forge_identity.introspect", "teatree.utils"]
+
+[[modules]]
+path = "teatree.operators.forge_sign_in"
+layer = "interface"
+depends_on = ["teatree.core"]
+
+[[modules]]
+path = "teatree.forge_writer.rules"
+layer = "interface"
+depends_on = ["teatree.forge_writes.routes", "teatree.utils.gitlab_project_path", "teatree.utils", "teatree.hooks", "teatree.config", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+path = "teatree.webhook_receiver"
+layer = "interface"
+depends_on = ["teatree.backends.gitlab", "teatree.core", "teatree.core.intake.github_events", "teatree.core.models", "teatree.secret_store.factory_secrets", "teatree.secret_store.secret_label", "teatree.secret_store.secret_registry", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_writer"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.core.pr_message", "teatree.backends.github", "teatree.deployment_mode", "teatree.backends.github.api", "teatree.forge_identity.introspect_github", "teatree.forge_writes.routes", "teatree.secret_store.secret_registry", "teatree.forge_writes.log_text", "teatree.forge_writer.rules", "teatree.box_probe.box_probe_rows", "teatree.seam_default.credentials", "teatree.secret_store.factory_secrets", "teatree.forge_writes.quick_actions", "teatree.utils.gitlab_project_path", "teatree.ops.models", "teatree.forge_client.pool", "teatree.forge_writes.bot_authored_repos", "teatree.forge_identity.introspect", "teatree.forge_identity.entries", "teatree.forge_identity.expected_levels", "teatree.forge_client.gitlab_merge_request", "teatree.source_activity.actors", "teatree.secret_store.secret_value", "teatree.core.session_identity", "teatree.core", "teatree.backends.slack", "teatree.types", "teatree.git_sha", "teatree.backends.gitlab", "teatree.utils", "teatree.core.models", "teatree.deploy_layout", "teatree.config"]
+
+[[modules]]
+path = "teatree.forge_writes"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.forge_writer", "teatree.core.intake.github_events", "teatree.utils", "teatree.forge_writes.routes", "teatree.seam_default.credentials", "teatree.forge_writes.log_text", "teatree.forge_writes.quick_actions", "teatree.forge_writes.request", "teatree.utils.gitlab_project_path", "teatree.ops.models", "teatree.seam_default.overlay_settings", "teatree.core.models", "teatree.core", "teatree.visibility", "teatree.config", "teatree.backends.github.api"]
+
+[[modules]]
+path = "teatree.forge_writes.bot_authored_repos"
+layer = "interface"
+depends_on = ["teatree.config"]
+
+[[modules]]
+# The one forge-write log line, read by both the guard's log and the writer's own Slack line.
+path = "teatree.forge_writes.log_text"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_writes.glab"
+layer = "interface"
+depends_on = ["teatree.forge_writes.guard", "teatree.utils", "teatree.backends.gitlab", "teatree.forge_identity"]
+
+[[modules]]
+path = "teatree.forge_writes.guard"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.forge_writer", "teatree.utils", "teatree.utils.gitlab_project_path", "teatree.forge_writes.routes", "teatree.ops.models", "teatree.forge_identity", "teatree.forge_writer.rules", "teatree.forge_writes", "teatree.forge_writes.bot_authored_repos", "teatree.forge_writes.person_lane", "teatree.forge_writes.request", "teatree.core.session_identity", "teatree.core", "teatree.types", "teatree.config"]
+
+[[modules]]
+path = "teatree.forge_writes.person_lane"
+layer = "interface"
+depends_on = ["teatree.forge_identity", "teatree.forge_writer", "teatree.forge_writes.request", "teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_writes.quick_actions"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_writes.receipts"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.forge_writes.guard", "teatree.forge_writes", "teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_writes.request"
+layer = "interface"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_writes.routes"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.utils"]
+
+[[modules]]
+path = "teatree.session_guard.git_commands"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_client.gitlab_client"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.forge_client.pool", "teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_client.gitlab_issues"
+layer = "interface"
+depends_on = ["teatree.forge_client.gitlab_client", "teatree.forge_writes.guard", "teatree.utils", "teatree.core", "teatree.forge_identity"]
+
+[[modules]]
+path = "teatree.forge_client.gitlab_merge_request"
+layer = "interface"
+depends_on = ["teatree.forge_client.trusted_forge", "teatree.source_activity.actors", "teatree.types", "teatree.forge_credentials", "teatree.backends.gitlab", "teatree.url_classify", "teatree.config", "teatree.utils.gitlab_project_path"]
+
+[[modules]]
+path = "teatree.forge_client.github_pull_request"
+layer = "interface"
+depends_on = ["teatree.backends.github", "teatree.backends.github.api", "teatree.forge_client.gitlab_merge_request", "teatree.forge_identity", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.forge_client.gitlab_mr_state"
+layer = "interface"
+depends_on = ["teatree.forge_client.trusted_forge", "teatree.core", "teatree.forge_credentials", "teatree.backends.gitlab", "teatree.types", "teatree.url_classify"]
+
+[[modules]]
+path = "teatree.utils.gitlab_project_path"
+layer = "foundation"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_identity.deployed_role"
+layer = "interface"
+depends_on = ["teatree.deploy_roles"]
+
+[[modules]]
+path = "teatree.forge_writer.gitlab_write_routing"
+layer = "interface"
+depends_on = ["teatree.forge_writes.factory_bot_authored", "teatree.forge_writer", "teatree.forge_identity.deployed_role", "teatree.utils"]
+
+[[modules]]
+path = "teatree.incidents.handover_delivery"
+layer = "interface"
+depends_on = ["teatree.core.models", "teatree.config", "teatree.core.factory.health_signal"]
+
+[[modules]]
+path = "teatree.session_guard.http_read_proof"
+layer = "interface"
+depends_on = ["teatree.session_guard.shell_argv", "teatree.session_guard.destination_proof"]
+
+[[modules]]
+path = "teatree.incidents.idle_with_pending"
+layer = "interface"
+depends_on = ["teatree.incidents.stale_exhaustion_window", "teatree.seam_default.credentials", "teatree.incidents.idle_with_pending_signal", "teatree.core.modelkit", "teatree.loop.scanners", "teatree.core.managers_task_claim", "teatree.core.models", "teatree.core.managers_admission", "teatree.core"]
+
+[[modules]]
+path = "teatree.incidents.idle_with_pending_signal"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.incidents"
+layer = "interface"
+depends_on = ["teatree.box_probe.forge_reach_record", "teatree.ops.models", "teatree.loop.self_improve", "teatree.loop", "teatree.core.models", "teatree.backends.http_retry", "teatree.types", "teatree.loop.scanners", "teatree.core.factory.report"]
+
+[[modules]]
+path = "teatree.ticket_intake.intake_refusal_notice"
+layer = "interface"
+depends_on = ["teatree.core.colleague_actions", "teatree.core.backend_protocols", "teatree.forge_writes.factory_bot_authored", "teatree.ticket_intake.factory_instance", "teatree.ops.models", "teatree.seam_default.credentials", "teatree.forge_writes.guard", "teatree.core", "teatree.core.modelkit", "teatree.core.models", "teatree.utils", "teatree.core.mode_resolution", "teatree.visibility", "teatree.seam_default.repos", "teatree.ticket_intake.factory_presence"]
+
+[[modules]]
+path = "teatree.ticket_intake.intake_refine_dispatch"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.core.models", "teatree.loop.slack_answer", "teatree.agents.data_fence", "teatree.loop.owner_identity", "teatree.core", "teatree.ticket_intake.start_proposal"]
+
+[[modules]]
+path = "teatree.ticket_intake.intake_requester"
+layer = "interface"
+depends_on = ["teatree.forge_client.gitlab_issues", "teatree.seam_default.credentials", "teatree.ticket_intake.factory_presence", "teatree.utils", "teatree.types", "teatree.core"]
+
+[[modules]]
+path = "teatree.ticket_intake.intake_routing"
+layer = "interface"
+depends_on = ["teatree.seam_default.overlay_settings", "teatree.label_match", "teatree.core"]
+
+[[modules]]
+path = "teatree.ticket_intake.intake_start_gate"
+layer = "interface"
+depends_on = ["teatree.ticket_intake.start_proposal", "teatree.seam_default.credentials", "teatree.ticket_intake.intake_refine_dispatch", "teatree.ticket_intake.standing_start", "teatree.forge_client.trusted_forge", "teatree.utils", "teatree.loop", "teatree.core", "teatree.types", "teatree.core.models", "teatree.core.modelkit", "teatree.loop.dispatch"]
+
+[[modules]]
+path = "teatree.ticket_intake.start_proposal"
+layer = "interface"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.ticket_intake.standing_start"
+layer = "interface"
+depends_on = ["teatree.label_match", "teatree.seam_default.credentials", "teatree.ticket_intake.factory_presence", "teatree.ticket_intake.intake_requester", "teatree.ops.models", "teatree.source_activity.actors", "teatree.core", "teatree.core.models", "teatree.types", "teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.approvals.colleague_approval"
+layer = "interface"
+depends_on = ["teatree.forge_identity", "teatree.forge_client.gitlab_merge_request", "teatree.types", "teatree.core", "teatree.core.models", "teatree.backends.gitlab", "teatree.ops.models", "teatree.personal_actions", "teatree.forge_client.github_pull_request", "teatree.approvals.head_review"]
+
+[[modules]]
+path = "teatree.approvals.attended_merge"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.core.models", "teatree.forge_client.github_pull_request", "teatree.forge_client.gitlab_merge_request", "teatree.hooks", "teatree.ops.models"]
+
+[[modules]]
+path = "teatree.approvals.head_review"
+layer = "interface"
+depends_on = ["teatree.core.models", "teatree.forge_client.gitlab_merge_request", "teatree.approvals.authorizing_verdict"]
+
+[[modules]]
+path = "teatree.approvals.admin_merge_approval"
+layer = "interface"
+depends_on = ["teatree.approvals.attended_merge", "teatree.backends.gitlab", "teatree.approvals.colleague_approval", "teatree.forge_client.github_pull_request", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.merge_ask", "teatree.operators.operator_handle", "teatree.types", "teatree.utils", "teatree.core", "teatree.config", "teatree.approvals.devops_owned", "teatree.personal_actions", "teatree.core.models", "teatree.approvals.personal_merge_read"]
+
+[[modules]]
+path = "teatree.approvals.personal_merge_read"
+layer = "interface"
+depends_on = ["teatree.types", "teatree.forge_client.gitlab_merge_request", "teatree.forge_client.github_pull_request"]
+
+[[modules]]
+path = "teatree.approvals.admin_approval"
+layer = "interface"
+depends_on = ["teatree.backends.gitlab", "teatree.cli", "teatree.approvals.authorizing_verdict", "teatree.forge_client.gitlab_merge_request", "teatree.ops.models", "teatree.approvals.operator_identity", "teatree.approvals.operator_merge_scope", "teatree.approvals.owner_approval", "teatree.core.models", "teatree.git_sha", "teatree.types", "teatree.utils", "teatree.core"]
+
+[[modules]]
+path = "teatree.forge_writer.hand_merge_recording"
+layer = "interface"
+depends_on = ["teatree.forge_writer", "teatree.ops.models", "teatree.core", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_ask"
+layer = "interface"
+depends_on = ["teatree.types", "teatree.core.modelkit", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.colleague_review.live_review_comments"
+layer = "interface"
+depends_on = ["teatree.backends.gitlab", "teatree.cli"]
+
+[[modules]]
+path = "teatree.ops.management"
+layer = "interface"
+depends_on = ["teatree.loop.issue_intake_build", "teatree.smoke.smoke_short_tier", "teatree.owner_asks.option_reading", "teatree.loop.inbound_reading", "teatree.core.modelkit", "teatree.llm", "teatree.operators.onboarding_smoke", "teatree.operators.first_admin", "teatree.smoke.smoke_status", "teatree.secret_store.secret_audit", "teatree.secret_store.secret_registry", "teatree.agent_sandbox", "teatree.ticket_database.database_reclaim", "teatree.boot.boot_converge", "teatree.box_probe.box_names", "teatree.box_probe.box_probe", "teatree.box_probe.box_probe_rows", "teatree.forge_writes.bot_authored_repos", "teatree.secret_store.factory_secrets", "teatree.forge_identity.forge_auth", "teatree.forge_client.forge_read", "teatree.box_probe.forge_reach_record", "teatree.forge_identity.forge_read_login", "teatree.forge_writer", "teatree.ops.models", "teatree.notion_snapshot", "teatree.started_tickets.pr_chain", "teatree.outlook.outlook", "teatree.user_secrets.personal_mailbox", "teatree.started_tickets", "teatree.secret_store.secret_manager", "teatree.mutant_table", "teatree.forge_identity", "teatree.operators.operator_link", "teatree.seam_default.credentials", "teatree.owner_asks", "teatree.scorecard", "teatree.ticket_intake.intake_start_gate", "teatree.ticket_intake.factory_instance", "teatree.smoke.smoke_ticket", "teatree.smoke.smoke_trigger", "teatree.core.management", "teatree.dash", "teatree.ticket_intake.backlog_handover", "teatree.ticket_intake.instance_label_backfill", "teatree.operators.operator_handle", "teatree.secret_writer.client", "teatree.approvals.admin_approval", "teatree.core.models.errors", "teatree.credential_config", "teatree.mcp", "teatree.core", "teatree.backends", "teatree.utils", "teatree.core.models", "teatree.agents", "teatree.secret_store.user_secret_ids", "teatree.backends.github", "teatree.backends.gitlab", "teatree.deploy_roles", "teatree.forge_identity.deployed_role", "teatree.loop.scanners", "teatree.deployment_mode", "teatree.hooks._shell_lexer", "teatree.merge_gates.e2e_need_assessor", "teatree.core.telemetry", "teatree.operators.sign_in_link"]
+
+[[modules]]
+path = "teatree.merge_gates.mandatory_e2e_ticket_repos"
+layer = "interface"
+depends_on = ["teatree.seam_default.repos", "teatree.utils", "teatree.core", "teatree.core.modelkit", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.mcp.mcp_tool_errors"
+layer = "integration"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.seam_default.mcp_tools"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.notion_snapshot", "teatree.outlook.outlook_tools", "teatree.owner_asks", "teatree.user_secrets.personal_access", "teatree.user_secrets.personal_notion", "teatree.user_secrets.personal_slack", "teatree.secret_store.secret_tools", "teatree.core", "teatree.backends.types", "teatree.types", "teatree.mcp", "teatree.backends"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_e2e"
+layer = "interface"
+depends_on = ["teatree.merge_gates.merge_gates", "teatree.core", "teatree.core.modelkit", "teatree.core.models", "teatree.types", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.merge_train", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_gate_note"
+layer = "interface"
+depends_on = ["teatree.forge_writes.quick_actions", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.merge_gates", "teatree.core", "teatree.visibility", "teatree.loop.scanners", "teatree.merge_gates.followup_signal"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_gate_rows"
+layer = "interface"
+depends_on = ["teatree.merge_critic.critic_retry", "teatree.merge_gates.delta_carryover", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.merge_gates", "teatree.merge_gates.resurrected_tests", "teatree.core", "teatree.utils", "teatree.types", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_gates"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.merge_gates.merge_guard_data"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.merge_gates.merge_guard_live"
+layer = "interface"
+depends_on = ["teatree.forge_client.gitlab_client", "teatree.merge_gates.merge_guard_data", "teatree.slack_bot.slack_client", "teatree.approvals.colleague_approval", "teatree.types"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_rules"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.merge_gates.merge_guard_data", "teatree.seam_default.repos", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_rule_reads"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.core.modelkit", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.merge_e2e", "teatree.merge_gates.merge_guard_data", "teatree.source_activity.actors", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_request_review_head"
+layer = "interface"
+depends_on = ["teatree.utils", "teatree.core", "teatree.agents", "teatree.core.modelkit", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_rework"
+layer = "interface"
+depends_on = ["teatree.brief_fencing.untrusted_text", "teatree.core.modelkit", "teatree.core.models", "teatree.core.models.errors"]
+
+[[modules]]
+path = "teatree.merge_gates.merge_train"
+layer = "interface"
+depends_on = ["teatree.forge_client.gitlab_merge_request", "teatree.core", "teatree.types", "teatree.utils", "teatree.backends.gitlab", "teatree.loop.scanners", "teatree.merge_gates.followup_signal"]
+
+[[modules]]
+path = "teatree.ops.models"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.url_classify", "teatree.agents", "teatree.owner_asks.owner_ask_settings", "teatree.owner_asks.owner_ask_pointer", "teatree.forge_writes.request", "teatree.forge_writes.routes", "teatree.utils.gitlab_project_path", "teatree.merge_gates.merge_gates", "teatree.operators.operator_handle", "teatree.seam_default.credentials", "teatree.smoke.smoke_score", "teatree.secret_store.secret_value", "teatree.secret_writer.client", "teatree.core.models", "teatree.core", "teatree.core.modelkit", "teatree.types", "teatree.utils", "teatree.core.notify_targets", "teatree.core.forge_url", "teatree.secret_store.user_secret_ids", "teatree.brief_fencing.untrusted_text", "teatree.core.operator_auth.dashboard_roles"]
+
+[[modules]]
+path = "teatree.mutant_table"
+layer = "interface"
+depends_on = ["teatree.merge_gates.delta_carryover", "teatree.forge_writes.bot_authored_repos", "teatree.quality", "teatree.core", "teatree.utils"]
+
+[[modules]]
+path = "teatree.notion_snapshot"
+layer = "interface"
+depends_on = ["teatree.backends", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.approvals.colleague_consent"
+layer = "interface"
+depends_on = ["teatree.core.models", "teatree.hooks", "teatree.config"]
+
+[[modules]]
+path = "teatree.owner_asks.coordinator_watch"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.owner_asks.owner_ask_settings", "teatree.core.admission_pressure", "teatree.loop.scanners", "teatree.core.models", "teatree.core.forge_url", "teatree.core.modelkit", "teatree.core", "teatree.owner_asks", "teatree.box_probe.loop_drift", "teatree.loops.enable_verdict"]
+
+[[modules]]
+path = "teatree.seam_default.registry"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.core.models", "teatree.config"]
+
+[[modules]]
+path = "teatree.owner_asks"
+layer = "interface"
+depends_on = ["teatree.agents", "teatree.config", "teatree.seam_default.credentials", "teatree.forge_client.gitlab_mr_state", "teatree.ops.models", "teatree.started_tickets", "teatree.owner_asks.owner_ask_settings", "teatree.owner_asks.owner_ask_pointer", "teatree.core.models", "teatree.utils", "teatree.forge_credentials", "teatree.loop.scanners", "teatree.url_classify", "teatree.core", "teatree.core.modelkit", "teatree.hooks", "teatree.paths", "teatree.types", "teatree.seam_default.repos", "teatree.ticket_intake.intake_requester", "teatree.forge_client.trusted_forge", "teatree.backends.gitlab", "teatree.generation", "teatree.loop", "teatree.core.answering.appliers", "teatree.core.factory.health_signal", "teatree.core.backend_protocols"]
+
+[[modules]]
+path = "teatree.operators.operator_handle"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.approvals.owner_merge_scope"
+layer = "interface"
+depends_on = ["teatree.forge_identity", "teatree.forge_writer", "teatree.approvals.operator_identity", "teatree.core", "teatree.utils", "teatree.personal_actions"]
+
+[[modules]]
+path = "teatree.approvals.operator_identity"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.ops.models", "teatree.approvals.colleague_consent", "teatree.merge_gates.followup_signal", "teatree.forge_identity", "teatree.forge_writer", "teatree.forge_writes.bot_authored_repos", "teatree.forge_writes.quick_actions", "teatree.forge_client.gitlab_merge_request", "teatree.approvals.operator_merge_scope", "teatree.approvals.owner_receipts", "teatree.approvals.self_maintained", "teatree.approvals.owner_merge", "teatree.merge_critic.second_opinion", "teatree.approvals.owner_approval", "teatree.cli", "teatree.core", "teatree.core.models", "teatree.backends.gitlab", "teatree.hooks", "teatree.loop.scanners", "teatree.utils", "teatree.approvals.person_act"]
+
+[[modules]]
+path = "teatree.merge_gates.stray_nits"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.loop.scanners", "teatree.merge_gates.followup_signal", "teatree.forge_client.gitlab_merge_request", "teatree.visibility", "teatree.core.backend_protocols", "teatree.types"]
+
+[[modules]]
+path = "teatree.merge_gates.renovate_fix"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.approvals.authorizing_verdict", "teatree.merge_gates.merge_e2e", "teatree.backends.gitlab", "teatree.seam_default.repos", "teatree.seam_default.credentials", "teatree.merge_gates.followup_signal", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.merge_rework", "teatree.source_activity.actors", "teatree.core", "teatree.loop.scanners", "teatree.utils", "teatree.types", "teatree.core.models", "teatree.core.modelkit", "teatree.loop", "teatree.auto_tickets"]
+
+[[modules]]
+path = "teatree.approvals.owner_receipts"
+layer = "interface"
+depends_on = ["teatree.approvals.admin_merge_approval", "teatree.agent_sandbox", "teatree.forge_writer", "teatree.forge_client.github_pull_request", "teatree.forge_client.gitlab_merge_request", "teatree.utils", "teatree.utils.gitlab_project_path", "teatree.approvals.person_orders", "teatree.source_activity.actors", "teatree.approvals.colleague_approval", "teatree.core.models", "teatree.merge_gates.merge_e2e", "teatree.core", "teatree.types", "teatree.approvals.review_receipts"]
+
+[[modules]]
+path = "teatree.approvals.review_receipts"
+layer = "interface"
+depends_on = ["teatree.forge_writer", "teatree.core.models", "teatree.utils"]
+
+[[modules]]
+path = "teatree.approvals.person_orders"
+layer = "interface"
+depends_on = ["teatree.forge_writer", "teatree.core.models", "teatree.core"]
+
+[[modules]]
+path = "teatree.approvals.github_operator_approval"
+layer = "interface"
+depends_on = ["teatree.approvals.person_act", "teatree.cli", "teatree.core", "teatree.core.models", "teatree.core.operator_auth.dashboard_roles", "teatree.deploy_roles", "teatree.forge_writer", "teatree.task_queues", "teatree.utils"]
+
+[[modules]]
+path = "teatree.approvals.person_act"
+layer = "interface"
+depends_on = ["teatree.forge_writer", "teatree.approvals.owner_receipts", "teatree.approvals.person_orders", "teatree.core.models", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_gates.keystone_merge"
+layer = "interface"
+depends_on = ["teatree.merge_gates.followup_signal", "teatree.loop.scanners", "teatree.core", "teatree.loop", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_gates.followup_signal"
+layer = "interface"
+depends_on = ["teatree.loop.scanners"]
+
+[[modules]]
+path = "teatree.operators.sign_in_link"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.operators.operator_link", "teatree.core"]
+
+[[modules]]
+path = "teatree.operators.operator_link"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.operators.operator_handle", "teatree.core.models", "teatree.seam_default.credentials", "teatree.core"]
+
+[[modules]]
+path = "teatree.approvals.operator_merge_scope"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.owner_asks.option_reading"
+layer = "interface"
+depends_on = ["teatree.agents", "teatree.llm", "teatree.core.models", "teatree.core.modelkit", "teatree.loop.inbound_reading", "teatree.core.factory.report"]
+
+[[modules]]
+path = "teatree.approvals"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.boot"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.box_probe"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.brief_fencing"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.colleague_review"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.forge_client"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.merge_critic"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.merge_gates"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.operators"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.ops"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.outlook"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.secret_store"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.session_guard"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.slack_bot"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.smoke"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.ticket_intake"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.seam_default"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_short_tier", "teatree.smoke.smoke_trigger", "teatree.user_secrets", "teatree.utils.git_forge", "teatree.merge_gates.merge_e2e", "teatree.approvals.colleague_approval", "teatree.forge_client.gitlab_merge_request", "teatree.seam_default.playwright_pin", "teatree.forge_client.decision_snippets", "teatree.seam_default.registry_keys", "teatree.user_secrets.slack_user_token", "teatree.smoke.smoke_status", "teatree.smoke.smoke_followup", "teatree.merge_gates.merge_ask", "teatree.merge_gates.ci_testing_evidence", "teatree.merge_gates.e2e_need_assessor", "teatree.merge_gates.e2e_need_paths", "teatree.cleanup_proof", "teatree.seam_default.repos", "teatree.box_probe.connector_preflight", "teatree.seam_default.credentials", "teatree.forge_writes.factory_bot_authored", "teatree.forge_writes.bot_authored_repos", "teatree.ticket_intake.factory_instance", "teatree.seam_default.followup_jobs", "teatree.approvals.owner_reviewer", "teatree.incidents.handover_delivery", "teatree.colleague_review.live_review_comments", "teatree.seam_default.mcp_tools", "teatree.merge_gates.merge_guard_data", "teatree.merge_gates.merge_guard_live", "teatree.merge_gates.merge_rules", "teatree.merge_gates.merge_rule_reads", "teatree.ticket_intake.work_item_routing", "teatree.colleague_review.broadcast_links", "teatree.started_tickets", "teatree.owner_asks", "teatree.approvals.self_maintained", "teatree.agent_sandbox", "teatree.merge_gates.mandatory_e2e_ticket_repos", "teatree.ticket_intake.intake_routing", "teatree.owner_asks.planning_questions", "teatree.approvals.owner_merge_scope", "teatree.box_probe.box_pressure_evidence", "teatree.colleague_review.broadcast_ownership", "teatree.brief_fencing.cold_review_result", "teatree.merge_critic.critic_contract", "teatree.merge_critic.critic_lineage", "teatree.merge_critic.critic_rounds", "teatree.merge_critic.critic_refusals", "teatree.started_tickets.factory_branch", "teatree.started_tickets.title_shape", "teatree.ticket_intake.factory_presence", "teatree.brief_fencing.fenced_briefs", "teatree.colleague_review.first_review_request", "teatree.forge_client.forge_branch_index", "teatree.forge_client.forge_merged_lookup", "teatree.forge_client.pool", "teatree.forge_writes", "teatree.forge_writes.quick_actions", "teatree.forge_client.gitlab_mr_state", "teatree.incidents.idle_with_pending", "teatree.incidents", "teatree.ticket_intake.intake_start_gate", "teatree.merge_gates.merge_request_review_head", "teatree.ops.models", "teatree.mutant_table", "teatree.owner_asks.option_reading", "teatree.owner_asks.owner_expedite", "teatree.brief_fencing.parent_result_brief", "teatree.owner_asks.question_answers", "teatree.incidents.requeue_preflight", "teatree.colleague_review.review_ping", "teatree.secret_store.rotated_token", "teatree.incidents.route_fallback", "teatree.merge_critic.second_opinion", "teatree.approvals.self_review_author", "teatree.session_guard.session_guard", "teatree.merge_gates.ship_ci_reads", "teatree.slack_bot.slack_listener", "teatree.source_activity", "teatree.started_tickets.ticket_identity", "teatree.brief_fencing.untrusted_text", "teatree.box_probe.telemetry_ledger", "teatree.forge_identity", "teatree.forge_writes.guard", "teatree.forge_writes.glab", "teatree.forge_writes.receipts", "teatree.approvals.owner_approval", "teatree.smoke.smoke_rubric", "teatree.session_guard.deny_list", "teatree.approvals.admin_merge_approval", "teatree.ticket_intake.standing_start", "teatree.google_tokens", "teatree.forge_writer.hand_merge_recording", "teatree.source_activity.job_reactions", "teatree.core", "teatree.types", "teatree.loop", "teatree.utils", "teatree.core.models", "teatree.loops", "teatree.colleague_review.review_nag_mention", "teatree.merge_gates.renovate_fix", "teatree.secret_store.secret_manager", "teatree.paths", "teatree.user_secrets.personal_notion", "teatree.deploy_roles", "teatree.user_secrets.personal_access", "teatree.deployment_mode", "teatree.colleague_review.review_handover", "teatree.config", "teatree.approvals.devops_owned", "teatree.core.answering.appliers", "teatree.scan_signal", "teatree.backends.pubsub", "teatree.backends.gitlab", "teatree.core.notify_targets", "teatree.on_behalf_gate", "teatree.loop.self_improve", "teatree.core.managers_admission", "teatree.loop.inbound_reading", "teatree.core.managers_task_claim", "teatree.agents", "teatree.loop.scanners", "teatree.core.factory.health_signal", "teatree.core.backend_protocols", "teatree.cli", "teatree.forge_client.github_pull_request", "teatree.seam_default.e2e_repo"]
+
+[[modules]]
+path = "teatree.seam_default.registry_keys"
+layer = "interface"
+depends_on = ["teatree.core"]
+
+[[modules]]
+path = "teatree.seam_default.overlay_settings"
+layer = "interface"
+depends_on = ["teatree.secret_store.secret_registry", "teatree.forge_identity.entries", "teatree.utils", "teatree.visibility"]
+
+[[modules]]
+path = "teatree.merge_gates.own_mr_scope"
+layer = "interface"
+depends_on = ["teatree.seam_default.repos", "teatree.forge_writes.bot_authored_repos"]
+
+[[modules]]
+path = "teatree.merge_gates.own_mr_head"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.core.models", "teatree.forge_client.gitlab_merge_request", "teatree.loop.scanners", "teatree.merge_gates.merge_gate_rows", "teatree.merge_gates.followup_signal", "teatree.merge_gates.merge_e2e", "teatree.merge_gates.merge_train", "teatree.merge_gates.own_mr_scope", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.merge_gates.own_mr_merge"
+layer = "interface"
+depends_on = ["teatree.core.colleague_actions", "teatree.core.backend_protocols", "teatree.approvals.colleague_approval", "teatree.approvals.authorizing_verdict", "teatree.merge_critic.critic_contract", "teatree.merge_critic.critic_retry", "teatree.merge_critic.critic_rounds", "teatree.merge_gates.delta_carryover", "teatree.merge_gates.factory_mr_facts", "teatree.merge_gates.followup_signal", "teatree.forge_client.gitlab_merge_request", "teatree.merge_gates.keystone_merge", "teatree.merge_gates.merge_gate_note", "teatree.merge_gates.merge_gate_rows", "teatree.merge_gates.merge_gates", "teatree.merge_gates.merge_rework", "teatree.merge_gates.merge_train", "teatree.merge_gates.stray_nits", "teatree.approvals.operator_identity", "teatree.approvals.operator_merge_scope", "teatree.merge_gates.own_mr_scope", "teatree.merge_gates.renovate_fix", "teatree.merge_gates.resurrected_tests", "teatree.merge_critic.critic_refusals", "teatree.forge_identity", "teatree.utils", "teatree.core", "teatree.types", "teatree.agents", "teatree.loop.scanners", "teatree.core.models", "teatree.merge_gates.merge_e2e", "teatree.personal_actions", "teatree.merge_gates.scan_budget", "teatree.merge_gates.own_mr_head", "teatree.approvals.head_review"]
+
+[[modules]]
+path = "teatree.approvals.owner_approval"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.forge_writes.bot_authored_repos", "teatree.forge_client.gitlab_merge_request", "teatree.source_activity.actors", "teatree.utils"]
+
+[[modules]]
+path = "teatree.owner_asks.owner_expedite"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.core.models", "teatree.loop.inbound_classifier", "teatree.utils"]
+
+[[modules]]
+path = "teatree.approvals.owner_merge"
+layer = "interface"
+depends_on = ["teatree.types"]
+
+[[modules]]
+path = "teatree.box_probe.on_behalf_probe"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.core", "teatree.core.models", "teatree.core.modelkit"]
+
+[[modules]]
+path = "teatree.box_probe.owner_message_filing_probe"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.ops.models", "teatree.owner_asks.owner_ask_settings", "teatree.owner_asks"]
+
+[[modules]]
+path = "teatree.approvals.approval_outcome"
+layer = "interface"
+depends_on = ["teatree.core", "teatree.loop.scanners"]
+
+[[modules]]
+path = "teatree.approvals.own_login_approval"
+layer = "interface"
+depends_on = ["teatree.approvals.colleague_consent", "teatree.approvals.owner_approval", "teatree.backends.gitlab", "teatree.forge_client.gitlab_merge_request", "teatree.forge_writes.bot_authored_repos", "teatree.utils"]
+
+[[modules]]
+path = "teatree.approvals.owner_reviewer"
+layer = "interface"
+depends_on = ["teatree.core.colleague_actions", "teatree.core.backend_protocols", "teatree.approvals.approval_outcome", "teatree.approvals.own_login_approval", "teatree.forge_writer", "teatree.backends.gitlab", "teatree.approvals.colleague_consent", "teatree.seam_default.credentials", "teatree.forge_writes.bot_authored_repos", "teatree.forge_client.gitlab_merge_request", "teatree.approvals.operator_identity", "teatree.approvals.operator_merge_scope", "teatree.approvals.owner_approval", "teatree.cli", "teatree.types", "teatree.core.mode_resolution", "teatree.core", "teatree.config", "teatree.utils", "teatree.core.models", "teatree.loop", "teatree.loops.enable_verdict", "teatree.loop.scanners", "teatree.personal_actions"]
+
+[[modules]]
+path = "teatree.incidents.owner_stop_refusal"
+layer = "interface"
+depends_on = ["teatree.agents"]
+
+[[modules]]
+path = "teatree.brief_fencing.parent_result_brief"
+layer = "interface"
+depends_on = ["teatree.brief_fencing.cold_review_result", "teatree.brief_fencing.untrusted_text", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.secret_store.pass_store"
+layer = "interface"
+depends_on = ["teatree.secret_store.secret_registry", "teatree.utils"]
+
+[[modules]]
+path = "teatree.utils.peer_checked_socket"
+layer = "interface"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.operators.password_free_backend"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.started_tickets.pr_chain"
+layer = "interface"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.owner_asks.question_answers"
+layer = "interface"
+depends_on = ["teatree.types", "teatree.core.notify_targets"]
+
+[[modules]]
+path = "teatree.incidents.requeue_preflight"
+layer = "interface"
+depends_on = ["teatree.incidents.route_fallback", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_gates.resurrected_tests"
+layer = "interface"
+depends_on = ["teatree.merge_gates.delta_carryover", "teatree.merge_gates.merge_gates", "teatree.utils"]
+
+[[modules]]
+path = "teatree.colleague_review.review_nag_mention"
+layer = "interface"
+depends_on = ["teatree.seam_default.repos", "teatree.seam_default.credentials", "teatree.seam_default.overlay_settings", "teatree.core"]
+
+[[modules]]
+path = "teatree.colleague_review.review_ping"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.seam_default.credentials", "teatree.colleague_review.review_nag_mention", "teatree.backends.slack", "teatree.types", "teatree.core.models", "teatree.core.notify_targets"]
+
+[[modules]]
+path = "teatree.colleague_review.review_rerequest"
+layer = "interface"
+depends_on = ["teatree.core.colleague_actions", "teatree.core.backend_protocols", "teatree.forge_client.gitlab_merge_request", "teatree.colleague_review.review_nag_mention", "teatree.colleague_review.review_ping", "teatree.source_activity.actors", "teatree.core.models", "teatree.on_behalf_gate", "teatree.loop.scanners", "teatree.types", "teatree.core"]
+
+[[modules]]
+path = "teatree.secret_store.rotated_token"
+layer = "interface"
+depends_on = ["teatree.backends.slack", "teatree.types", "teatree.utils", "teatree.secret_store.secret_manager"]
+
+[[modules]]
+path = "teatree.incidents.route_fallback"
+layer = "interface"
+depends_on = ["teatree.incidents.owner_stop_refusal", "teatree.config", "teatree.agents", "teatree.core.modelkit", "teatree.loop", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_critic.second_opinion"
+layer = "interface"
+depends_on = ["teatree.mcp", "teatree.credential_dispatch", "teatree.brief_fencing.untrusted_text", "teatree.ops.models", "teatree.llm", "teatree.core", "teatree.core.modelkit", "teatree.utils", "teatree.agents", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.secret_store.secret_audit"
+layer = "interface"
+depends_on = ["teatree.utils", "teatree.secret_store.secret_registry", "teatree.secret_store.user_secret_ids"]
+
+[[modules]]
+path = "teatree.secret_store.secret_manager"
+layer = "interface"
+depends_on = ["teatree.utils", "teatree.secret_store.factory_secrets", "teatree.secret_store.secret_registry", "teatree.secret_store.set_up_secret", "teatree.core", "teatree.user_secrets.personal_access", "teatree.user_secrets", "teatree.secret_store.user_secret_ids", "teatree.ops.models"]
+
+[[modules]]
+path = "teatree.secret_store.set_up_secret"
+layer = "interface"
+depends_on = ["teatree.secret_store.factory_secrets", "teatree.secret_store.secret_registry", "teatree.secret_writer.client"]
+
+[[modules]]
+path = "teatree.secret_store.secret_registry"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.forge_identity.entries", "teatree.secret_store.secret_label", "teatree.utils", "teatree.secret_store.user_secret_ids", "teatree.deploy_roles"]
+
+[[modules]]
+path = "teatree.secret_store.secret_label"
+layer = "interface"
+depends_on = ["teatree.secret_store.user_secret_ids", "teatree.deploy_roles"]
+
+[[modules]]
+path = "teatree.secret_store.secret_mounts"
+layer = "interface"
+depends_on = ["teatree.secret_store.secret_registry", "teatree.secret_store.user_secret_ids", "teatree.deploy_roles"]
+
+[[modules]]
+path = "teatree.secret_writer"
+layer = "interface"
+depends_on = ["teatree.utils.peer_checked_socket", "teatree.secret_store.secret_registry", "teatree.google_tokens", "teatree.secret_writer.client", "teatree.secret_store.secret_value", "teatree.secret_store.factory_secrets", "teatree.types", "teatree.secret_store.user_secret_ids", "teatree.agent_sandbox.kube_api", "teatree.secret_store.secret_mounts"]
+
+[[modules]]
+path = "teatree.secret_store.secret_value"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.secret_writer.client"
+layer = "interface"
+depends_on = ["teatree.utils.peer_checked_socket", "teatree.deploy_layout"]
+
+[[modules]]
+path = "teatree.approvals.self_maintained"
+layer = "interface"
+depends_on = ["teatree.utils.gitlab_project_path", "teatree.seam_default.registry", "teatree.core.colleague_actions", "teatree.core.mode_resolution", "teatree.on_behalf_gate", "teatree.core.models", "teatree.config"]
+
+[[modules]]
+path = "teatree.approvals.self_review_author"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.seam_default.credentials", "teatree.config"]
+
+[[modules]]
+path = "teatree.session_guard.session_actions"
+layer = "interface"
+depends_on = ["teatree.session_guard.http_read_proof", "teatree.session_guard.command_inventory", "teatree.session_guard.git_commands", "teatree.session_guard.shell_argv", "teatree.session_guard.destination_proof", "teatree.session_guard.embedded_programs", "teatree.utils"]
+
+[[modules]]
+path = "teatree.session_guard.session_guard"
+layer = "interface"
+depends_on = ["teatree.session_guard.session_actions", "teatree.session_guard.canary", "teatree.session_guard.deny_list", "teatree.agents", "teatree.core.models", "teatree.utils", "teatree.core", "teatree.core.modelkit"]
+
+[[modules]]
+path = "teatree.outlook.outlook"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.utils"]
+
+[[modules]]
+path = "teatree.outlook.outlook_tools"
+layer = "interface"
+depends_on = ["teatree.outlook.outlook", "teatree.user_secrets.personal_mailbox", "teatree.core", "teatree.mcp"]
+
+[[modules]]
+path = "teatree.secret_store.secret_tools"
+layer = "interface"
+depends_on = ["teatree.secret_store.factory_secrets", "teatree.ops.models", "teatree.user_secrets.personal_access", "teatree.secret_store.secret_manager", "teatree.secret_writer.client", "teatree.core", "teatree.mcp", "teatree.secret_store.user_secret_ids"]
+
+[[modules]]
+path = "teatree.session_guard.shell_argv"
+layer = "interface"
+depends_on = ["teatree.session_guard.shell_segments", "teatree.session_guard.embedded_programs", "teatree.session_guard.cli_launcher", "teatree.agents"]
+
+[[modules]]
+path = "teatree.session_guard.shell_segments"
+layer = "interface"
+depends_on = ["teatree.agents", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+path = "teatree.merge_gates.ship_ci_reads"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.started_tickets.shipping_hold"
+layer = "interface"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.operators.first_admin"
+layer = "interface"
+depends_on = ["teatree.operators.operator_handle", "teatree.ops.models"]
+
+[[modules]]
+path = "teatree.operators.sign_in_backend"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.slack_bot.slack_client"
+layer = "interface"
+depends_on = ["teatree.slack_bot._http", "teatree.secret_store.secret_registry", "teatree.user_secrets.slack_user_token", "teatree.backends.slack"]
+
+[[modules]]
+path = "teatree.user_secrets.slack_user_token"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.ops.models", "teatree.operators.operator_handle", "teatree.secret_store.pass_store", "teatree.secret_store.secret_registry", "teatree.llm"]
+
+[[modules]]
+# The one fail-fast smoke of a person's path from the registry to their credentials, run by `operators smoke`.
+path = "teatree.operators.onboarding_smoke"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.ops.models", "teatree.user_secrets.personal_access", "teatree.core.answering.card_authority", "teatree.core", "teatree.core.notify_targets", "teatree.loop.question_binding", "teatree.core.models"]
+
+[[modules]]
+# The registered person a caller is, the page that connects their own accounts, and the token they connected.
+path = "teatree.user_secrets.personal_access"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.operators.operator_handle", "teatree.secret_store.pass_store", "teatree.secret_store.secret_registry", "teatree.core.models", "teatree.core", "teatree.deployment_mode"]
+
+[[modules]]
+# A person's own mailbox, opened with the Microsoft connection they made themselves and no one else's.
+path = "teatree.user_secrets.personal_mailbox"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.operators.operator_handle", "teatree.outlook.outlook", "teatree.user_secrets.personal_access", "teatree.secret_store.secret_registry", "teatree.secret_writer.client"]
+
+[[modules]]
+# A person's own Notion read, with the integration token they plugged themselves and no one else's.
+path = "teatree.user_secrets.personal_notion"
+layer = "interface"
+depends_on = ["teatree.user_secrets.personal_access", "teatree.secret_store.secret_registry", "teatree.backends", "teatree.ops.models"]
+
+[[modules]]
+# A person's own Slack read and disconnect, with the token they connected themselves and no one else's.
+path = "teatree.user_secrets.personal_slack"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.ops.models", "teatree.user_secrets.personal_access", "teatree.user_secrets.slack_user_token", "teatree.backends.slack", "teatree.core", "teatree.core.models", "teatree.types"]
+
+[[modules]]
+path = "teatree.slack_bot.slack_listener"
+layer = "interface"
+depends_on = ["teatree.secret_store.rotated_token", "teatree.types", "teatree.backends.slack"]
+
+[[modules]]
+path = "teatree.smoke.smoke_blockers"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.core", "teatree.config"]
+
+[[modules]]
+path = "teatree.smoke.smoke_fix_ticket"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.core.backend_protocols", "teatree.core", "teatree.seam_default.repos", "teatree.smoke.smoke_blockers", "teatree.smoke.smoke_rubric", "teatree.smoke.smoke_ticket", "teatree.ticket_intake.factory_instance"]
+
+[[modules]]
+path = "teatree.smoke.smoke_short_tier"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.smoke.smoke_fix_ticket", "teatree.smoke.smoke_ticket", "teatree.core", "teatree.core.answering.appliers", "teatree.core.modelkit", "teatree.core.models", "teatree.seam_default.credentials", "teatree.smoke.smoke_rubric"]
+
+[[modules]]
+path = "teatree.smoke.smoke_stuck_ticket"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.seam_default.repos", "teatree.smoke.smoke_blockers", "teatree.smoke.smoke_ticket", "teatree.core", "teatree.utils"]
+
+[[modules]]
+path = "teatree.smoke.smoke_followup"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_fix_ticket", "teatree.core.backend_protocols", "teatree.smoke.smoke_trigger", "teatree.seam_default.repos", "teatree.smoke.connector_probes", "teatree.ops.models", "teatree.smoke.smoke_blockers", "teatree.smoke.smoke_rubric", "teatree.smoke.smoke_ticket", "teatree.smoke.smoke_scorecard", "teatree.smoke.worker_probes", "teatree.loop.scanners", "teatree.config", "teatree.utils", "teatree.core.models", "teatree.core", "teatree.types", "teatree.core.modelkit", "teatree.smoke.smoke_stuck_ticket"]
+
+[[modules]]
+path = "teatree.smoke.smoke_rubric"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.smoke.smoke_status"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.seam_default.credentials", "teatree.smoke.smoke_ticket", "teatree.core", "teatree.seam_default.repos"]
+
+[[modules]]
+path = "teatree.smoke.smoke_trigger"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_short_tier", "teatree.core.backend_protocols", "teatree.loops", "teatree.seam_default.credentials", "teatree.seam_default.repos", "teatree.ticket_intake.factory_instance", "teatree.ticket_intake.intake_start_gate", "teatree.ops.models", "teatree.smoke.smoke_ticket", "teatree.smoke.worker_probes", "teatree.loop.scanners", "teatree.core", "teatree.core.models", "teatree.utils", "teatree.types"]
+
+[[modules]]
+path = "teatree.smoke.effect_window"
+layer = "interface"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.smoke.effect_probes"
+layer = "interface"
+depends_on = ["teatree.smoke.effect_window", "teatree.smoke.smoke_rubric", "teatree.core.answering.appliers", "teatree.core.modelkit", "teatree.core.models", "teatree.generation", "teatree.loops", "teatree.loops.enable_verdict", "teatree.paths", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.smoke.smoke_effect_checks"
+layer = "interface"
+depends_on = ["teatree.core.modelkit", "teatree.core.models", "teatree.smoke.effect_probes", "teatree.smoke.effect_window", "teatree.smoke.smoke_check", "teatree.smoke.smoke_rubric", "teatree.smoke.worker_probes"]
+
+[[modules]]
+path = "teatree.smoke.smoke_ticket"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.smoke.smoke_effect_checks", "teatree.smoke.connector_probes", "teatree.seam_default.credentials", "teatree.ticket_intake.factory_instance", "teatree.forge_writes", "teatree.seam_default.registry", "teatree.seam_default.overlay_settings", "teatree.smoke.slack_user_read", "teatree.smoke.smoke_rubric", "teatree.smoke.smoke_check", "teatree.smoke.smoke_mailbox_checks", "teatree.smoke.smoke_scenario_checks", "teatree.smoke.smoke_worker_checks", "teatree.smoke.smoke_run_pod_checks", "teatree.utils", "teatree.types", "teatree.core", "teatree.agents", "teatree.core.notify_targets", "teatree.seam_default.repos", "teatree.visibility"]
+
+[[modules]]
+path = "teatree.smoke.coordinator_probes"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.smoke.worker_probes", "teatree.core.models", "teatree.core", "teatree.loop.slack_answer", "teatree.core.modelkit", "teatree.smoke.smoke_rubric"]
+
+[[modules]]
+path = "teatree.smoke.live_probes"
+layer = "interface"
+depends_on = ["teatree.seam_default.registry", "teatree.smoke.smoke_rubric", "teatree.smoke.smoke_worker_checks", "teatree.smoke.worker_probes", "teatree.core.management"]
+
+[[modules]]
+path = "teatree.smoke.smoke_check"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.smoke.smoke_run_pod_checks"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_check", "teatree.agents"]
+
+[[modules]]
+path = "teatree.smoke.colleague_review_probe"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.smoke.review_channel_pass", "teatree.smoke.smoke_rubric", "teatree.smoke.worker_probes", "teatree.core.models", "teatree.loops", "teatree.core.mode_resolution", "teatree.core", "teatree.loops.enable_verdict", "teatree.loop", "teatree.core.colleague_actions", "teatree.core.factory.phase_task_mint", "teatree.loop.scanners", "teatree.core.modelkit", "teatree.types"]
+
+[[modules]]
+path = "teatree.smoke.review_channel_pass"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.ops.models", "teatree.backends", "teatree.core", "teatree.core.models", "teatree.loop.scanners", "teatree.loop.dispatch_tables", "teatree.url_classify", "teatree.loop.dispatch", "teatree.loop", "teatree.types"]
+
+[[modules]]
+path = "teatree.smoke.mcp_access_probe"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.smoke.worker_probes", "teatree.mcp", "teatree.smoke.smoke_rubric", "teatree.deployment_mode", "teatree.user_secrets.personal_access", "teatree.utils"]
+
+[[modules]]
+path = "teatree.smoke.previous_run_probe"
+layer = "interface"
+depends_on = ["teatree.ticket_database.database_reclaim", "teatree.smoke.smoke_rubric", "teatree.smoke.worker_probes", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.ticket_database.shared_db_login"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.utils"]
+
+[[modules]]
+path = "teatree.smoke.smoke_mailbox_checks"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_check"]
+
+[[modules]]
+path = "teatree.smoke.smoke_score"
+layer = "interface"
+depends_on = ["teatree.seam_default.overlay_settings", "teatree.core"]
+
+[[modules]]
+path = "teatree.smoke.smoke_scorecard"
+layer = "interface"
+depends_on = ["teatree.core.backend_protocols", "teatree.ops.models", "teatree.scorecard", "teatree.smoke.smoke_rubric", "teatree.smoke.smoke_score", "teatree.smoke.worker_probes", "teatree.loop.scanners", "teatree.core.models", "teatree.core"]
+
+[[modules]]
+path = "teatree.smoke.smoke_scenario_checks"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_check"]
+
+[[modules]]
+path = "teatree.smoke.smoke_scenario_probes"
+layer = "interface"
+depends_on = ["teatree.box_probe.box_probe_rows", "teatree.box_probe.critical_workflows", "teatree.forge_writer", "teatree.smoke.worker_probes", "teatree.core.models", "teatree.core.modelkit", "teatree.smoke.smoke_rubric"]
+
+[[modules]]
+path = "teatree.smoke.smoke_worker_checks"
+layer = "interface"
+depends_on = ["teatree.smoke.smoke_check"]
+
+[[modules]]
+path = "teatree.secret_store.user_secret_ids"
+layer = "interface"
+depends_on = []
+
+[[modules]]
+path = "teatree.smoke.worker_host_probes"
+layer = "interface"
+depends_on = ["teatree.agent_sandbox", "teatree.box_probe.box_probe_model", "teatree.box_probe.box_probe_rows", "teatree.ops.models", "teatree.smoke.smoke_rubric", "teatree.smoke.smoke_worker_checks", "teatree.smoke.worker_probes", "teatree.core.models", "teatree.config", "teatree.loops"]
+
+[[modules]]
+path = "teatree.smoke.worker_probes"
+layer = "interface"
+depends_on = ["teatree.smoke.slack_user_read", "teatree.smoke.smoke_blockers", "teatree.smoke.smoke_rubric", "teatree.loop.scanners", "teatree.core.models", "teatree.loop", "teatree.core", "teatree.utils"]
+
+[[modules]]
+path = "teatree.source_activity"
+layer = "interface"
+depends_on = ["teatree.ticket_intake.factory_instance", "teatree.forge_client.gitlab_merge_request", "teatree.ops.models", "teatree.source_activity.actors", "teatree.brief_fencing.untrusted_text", "teatree.utils", "teatree.core", "teatree.types", "teatree.core.models", "teatree.loop.scanners"]
+
+[[modules]]
+path = "teatree.source_activity.actors"
+layer = "interface"
+depends_on = ["teatree.backends.gitlab", "teatree.core"]
+
+[[modules]]
+path = "teatree.incidents.stale_exhaustion_window"
+layer = "interface"
+depends_on = ["teatree.token_report", "teatree.credential_config", "teatree.token_rows"]
+
+[[modules]]
+path = "teatree.scorecard"
+layer = "interface"
+depends_on = ["teatree.utils", "teatree.forge_client.github_pull_request", "teatree.forge_client.gitlab_merge_request", "teatree.core", "teatree.loop.scanners", "teatree.core.modelkit", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.started_tickets"
+layer = "interface"
+depends_on = ["teatree.agent_sandbox", "teatree.forge_identity", "teatree.utils.gitlab_project_path", "teatree.ticket_intake.factory_instance", "teatree.ops.models", "teatree.started_tickets.shipping_hold", "teatree.brief_fencing.untrusted_text", "teatree.seam_default.credentials", "teatree.ticket_intake.intake_start_gate", "teatree.ticket_intake.intake_refusal_notice", "teatree.cleanup_proof.live_remote", "teatree.forge_writer.rules", "teatree.forge_client.forge_merged_lookup", "teatree.forge_client.carried_branch_read", "teatree.started_tickets.factory_branch", "teatree.core.management", "teatree.core.modelkit", "teatree.core.factory.phase_task_mint", "teatree.core.models.errors", "teatree.loop.owner_card_composer", "teatree.loop.preset_resolution", "teatree.core.managers_task_claim", "teatree.types", "teatree.core.models", "teatree.loop.slack_answer", "teatree.core.owner_question_message", "teatree.paths", "teatree.core.forge_url", "teatree.backends", "teatree.core", "teatree.loop", "teatree.core.repair_loop", "teatree.loop.scanners", "teatree.config", "teatree.utils", "teatree.core.mode_resolution", "teatree.agents", "teatree.hooks", "teatree.visibility", "teatree.deploy_roles", "teatree.core.factory.health_signal", "teatree.core.backend_protocols", "teatree.utils.git_forge", "teatree.request_cache"]
+
+[[modules]]
+path = "teatree.session_guard.deny_list"
+layer = "interface"
+depends_on = ["teatree.hooks._shell_lexer", "teatree.seam_default.repos", "teatree.forge_writer.rules", "teatree.session_guard.git_commands", "teatree.session_guard.session_actions", "teatree.session_guard.command_inventory", "teatree.session_guard.shell_argv", "teatree.session_guard.shell_changes", "teatree.hooks", "teatree.utils", "teatree.agents"]
+
+[[modules]]
+path = "teatree.session_guard.shell_changes"
+layer = "interface"
+depends_on = ["teatree.session_guard.file_changes", "teatree.session_guard.cli_launcher", "teatree.hooks", "teatree.utils", "teatree.agents"]
+
+[[modules]]
+path = "teatree.session_guard.file_changes"
+layer = "interface"
+depends_on = ["teatree.utils", "teatree.agents"]
+
+[[modules]]
+path = "teatree.box_probe.telemetry_ledger"
+layer = "interface"
+depends_on = ["teatree.utils", "teatree.path_helpers", "teatree.config"]
+
+[[modules]]
+path = "teatree.started_tickets.ticket_identity"
+layer = "interface"
+depends_on = ["teatree.core.models", "teatree.core.forge_url", "teatree.core"]
+
+[[modules]]
+path = "teatree.forge_client.trusted_forge"
+layer = "interface"
+depends_on = ["teatree.seam_default.credentials", "teatree.core", "teatree.utils"]
+
+[[modules]]
+path = "teatree.brief_fencing.untrusted_text"
+layer = "interface"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.merge_gates.work_in_flight"
+layer = "interface"
+depends_on = ["teatree.core.modelkit", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.ticket_intake.work_item_routing"
+layer = "interface"
+depends_on = ["teatree.seam_default.repos", "teatree.seam_default.credentials", "teatree.core"]
+
+[[modules]]
+path = "teatree.box_probe.write_window_guard"
+layer = "interface"
+depends_on = ["teatree.utils"]
+
+[[modules]]
+path = "teatree.user_secrets"
+layer = "interface"
+depends_on = ["teatree.core.admission", "teatree.core.modelkit", "teatree.credential_health", "teatree.scan_signal", "teatree.task_queues", "teatree.types", "teatree.forge_identity.introspection", "teatree.ops.models", "teatree.outlook.outlook", "teatree.user_secrets.personal_slack", "teatree.secret_store.secret_registry", "teatree.secret_writer.client", "teatree.seam_default.overlay_settings", "teatree.forge_identity.introspect", "teatree.dash", "teatree.backends", "teatree.core", "teatree.backends.slack", "teatree.utils", "teatree.llm", "teatree.secret_store.factory_secrets", "teatree.secret_store.user_secret_ids", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.google_tokens"
+layer = "interface"
+depends_on = ["teatree.backends.pubsub"]
+
+[[modules]]
+path = "teatree.owner_asks.owner_ask_pointer"
+layer = "interface"
+depends_on = ["teatree.hooks"]
+
+[[modules]]
+path = "teatree.owner_asks.owner_ask_settings"
+layer = "interface"
+depends_on = ["teatree.seam_default.registry"]
+
+[[modules]]
+path = "teatree.forge_client.decision_snippets"
+layer = "interface"
+depends_on = ["teatree.forge_client.forge_read", "teatree.forge_identity", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.forge_client.forge_read"
+layer = "interface"
+depends_on = ["teatree.config", "teatree.forge_client.forge_download", "teatree.seam_default.overlay_settings", "teatree.forge_identity", "teatree.forge_identity.introspect", "teatree.forge_client.pool", "teatree.utils.gitlab_project_path", "teatree.ops.models", "teatree.utils"]
+
+[[modules]]
+path = "teatree.ticket_database.reclaim_disposition"
+layer = "interface"
+depends_on = ["teatree.core.models"]
+
+[[modules]]
+path = "teatree.ticket_database.database_reclaim"
+layer = "interface"
+depends_on = ["teatree.ticket_database.reclaim_disposition", "teatree.ticket_database", "teatree.ticket_database.shared_db_login", "teatree.utils", "teatree.core.models"]
+
+[[modules]]
+path = "teatree.ticket_database"
+layer = "interface"
+depends_on = ["teatree.utils", "teatree.hooks._shell_lexer"]
+
+[[modules]]
+path = "teatree.owner_asks.planning_questions"
+layer = "interface"
+depends_on = ["teatree.ops.models", "teatree.owner_asks.question_answers", "teatree.source_activity.actors", "teatree.core.models.errors", "teatree.core", "teatree.core.modelkit", "teatree.loop.scanners", "teatree.core.models", "teatree.core.notify_targets"]
+
+[rules]
+unused_ignore_directives = "error"
+require_ignore_directive_reasons = "error"
+
+[[modules]]
+path = "teatree.colleague_review.review_handover"
+layer = "interface"
+depends_on = ["teatree.forge_client.trusted_forge", "teatree.seam_default.repos", "teatree.types", "teatree.utils"]
+
+[[modules]]
+path = "teatree.pickup_window"
+layer = "foundation"
+depends_on = ["teatree.deployment_mode"]
+
+[[modules]]
+path = "teatree.approvals.devops_owned"
+layer = "interface"
+depends_on = ["teatree.backends.gitlab", "teatree.core", "teatree.config", "teatree.types"]
+
+[[modules]]
+path = "teatree.merge_gates.scan_budget"
+layer = "interface"
+depends_on = ["teatree.loop.scanners", "teatree.merge_gates.followup_signal"]
+
+[[modules]]
+path = "teatree.core.cost"
+layer = "domain"
+depends_on = ["teatree.config", "teatree.core.modelkit", "teatree.pricing"]
+
+[[modules]]
+path = "teatree.core.provision.provision_report"
+layer = "domain"
+depends_on = []

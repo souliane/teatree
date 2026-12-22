@@ -1,0 +1,153 @@
+# The control database's server: PostgreSQL 17 (teatree.deploy_layout.DATABASE_IMAGE), one replica on its own claim.
+# Its password is the key `password` of the Secret factory-postgres; the URL the roles read (factory-control-db-url)
+# names this Service, this user and this database. database-credentials.sh writes both from one password.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: postgres
+spec:
+  selector:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: teatree
+automountServiceAccountToken: false
+---
+# The database's own data, kept when the StatefulSet is deleted. No storageClassName: the cluster's default serves it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: teatree
+        app.kubernetes.io/component: postgres
+    spec:
+      serviceAccountName: postgres
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Process 1 is then the pause container, which reaps what a check that ran out of time leaves behind. The server
+      # would take such an orphan's death for a crash of its own, end every connection and recover.
+      shareProcessNamespace: true
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's postgres account by number (teatree.deploy_layout.DATABASE_UID), so the kubelet can tell it is
+        # not root and the image's entrypoint runs without changing users.
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: postgres
+          image: postgres:17-trixie
+          env:
+            - name: POSTGRES_USER
+              value: teatree
+            - name: POSTGRES_DB
+              value: teatree
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/postgres-password/password
+            # A folder below the mount: initdb wants an empty folder it owns, and a fresh volume may hold lost+found.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  pg_isready --username=teatree --dbname=teatree || exit $?
+                  cd "$PGDATA" || exit 0
+                  sample=pg_stat_tmp/teatree-volume
+                  free=$(df -Pk . | awk 'NR == 2 { print $4 }')
+                  case "$free" in ''|*[!0-9]*) exit 0 ;; esac
+                  tmp=$(mktemp "$sample.XXXXXX") || exit 0
+                  printf '%s %s\n' "$(date +%s)" "$free" > "$tmp" && mv -f "$tmp" "$sample"
+                  rm -f "$tmp"
+                  exit 0
+            periodSeconds: 10
+            # The default of one second is too short for this check on a busy host.
+            timeoutSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: password
+              mountPath: /run/postgres-password
+              readOnly: true
+            # The server's socket and lock file, and its temporary files, off the read-only root.
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: postgres-data
+        - name: password
+          projected:
+            # root:999, mode 0440 (288): readable by the pod's group. Not optional: no server starts without it.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-postgres
+                  items:
+                    - key: password
+                      path: password
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

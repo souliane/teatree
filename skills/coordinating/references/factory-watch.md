@@ -1,0 +1,56 @@
+# Factory watch — the abnormality map
+
+One row per abnormality the coordinator watches for: its tier, the command that answers it, and the deterministic detector that raises it today. `no detector — #NNNN` names the issue that adds the missing one. The tiers, the read order and the handling order are in [`skills/coordinating/SKILL.md`](../SKILL.md) § "Factory watch — BLOCKING first".
+
+| Abnormality | Tier | Answered by | Detector today |
+|---|---|---|---|
+| Agent dispatched without its phase's skills | BLOCKING | `t3 loop self-improve status --limit 30` (`skill_assurance_gap`); `t3 <overlay> health show --json` (kind `failed_tasks`) | The dispatch refusal `teatree.agents.skill_assurance.SkillDispatchError` stops the run before a billable turn and records the failed attempt; the `skill_assurance_gap` detector in `src/teatree/loop/self_improve/detectors/skill_assurance_gap.py` escalates repeats to a ticket |
+| Skill missing on the box | BLOCKING | `t3 doctor check --json` | Doctor FAIL from `checks_skill_supply._check_dispatched_overlay_skills` (an overlay dispatches a skill that is not installed) and `checks_resources._check_worker_skills_present` (the worker's skills plugin is not registered, so its agents run skill-less) |
+| Installed skill older than its source | DEGRADING | `t3 doctor check --json` | Doctor FAIL from `checks_skill_supply._check_skill_source_drift` |
+| Shadowed skill: an older copy in an earlier skills dir wins | DEGRADING | no command yet; compare the copies under each harness skills dir | no detector |
+| Tasks failing | DEGRADING | `t3 <overlay> health show --json` (kind `failed_tasks`); `t3 loop self-improve status --limit 30` (`lifecycle_incident`, per failure kind) | `operational_health._failed_task_signals` |
+| Every recent task dying in the harness | BLOCKING | `t3 <overlay> health show --json` (kind `harness_crash_run`) | `operational_health._consecutive_harness_crash_signals` |
+| An agent route held out of dispatch, or failing one phase again for one cause | DEGRADING | `t3 <overlay> health show --json` (kind `agent_route`: the held routes with phase, reason and retry time; the failure counts per route, phase and cause over 24 h) | `factory.route_health.route_health_signals` |
+| Backlog stranded with nothing dispatching | BLOCKING | `t3 worker status --json` (non-zero exit, `stale` list); `t3 <overlay> health show --json` (kind `stalled_backlog`); `t3 doctor check --json` (queue-stall FAIL, one per stalled lane) | `stalled_backlog.stalled_backlog_signals`; the doctor FAIL from `checks_admission_pressure._check_queue_stall` and the `dispatch_gap` self-improve detector (one report per lane), which share `teatree.core.factory.queue_stall.read_queue_stalls` |
+| A pending task waiting while other lanes run | DEGRADING | `t3 worker status --json` (`pending`: task, phase, lane, age_minutes, reason, stale; `null` means the read failed); the text `STALE` lines | `teatree.core.factory.pending_waits.read_pending_waits`; a row is stale after 3 drain ticks of waiting (a parked row never is), and the exit code does not change |
+| Tickets set aside by a blocked step, by operational recovery or by a failed task over two weeks old, awaiting the owner | DEGRADING | `t3 <overlay> health show --json` (kind `parked_tickets`); the blocked-work card on the owner queue | `parked_ticket_decision.parked_ticket_signals`, which stays until each ticket is unblocked or retired; the card comes from `loop.scanners.parked_ticket_question.ParkedTicketQuestionScanner` |
+| Checkout park episode over one hour old with no live claimed task on its ticket | DEGRADING | `t3 <overlay> health show --json` (kind `stalled_checkout`, linked to the ticket) | `factory.stalled_checkout.stalled_checkout_signals` |
+| A loop not ticking | DEGRADING | `t3 worker status --json` (`stale`); `t3 <overlay> health show --json` (kind `stale_tick`) | `stale_tick_signals.stale_tick_signals` |
+| Admission pressure | BLOCKING when `critical`, else DEGRADING | `t3 <overlay> health show --json` (kind `admission_pressure`) | `operational_health._admission_pressure_signals` |
+| Harness or provider drift | BLOCKING | `t3 <overlay> health show --json` (kind `config_pair_drift`) | `harness_provider_consistency.harness_provider_signals` |
+| Disk reclaim stalled | BLOCKING | `t3 <overlay> health show --json` (kind `reclaim_stalled`) | `operational_health._reclaim_stall_signals` |
+| A health source unreadable, so the chip is blind | BLOCKING | `t3 <overlay> health show --json` (kind `health_collector_failed`), then `t3 doctor check --json` | `operational_health._unread_source_signals` |
+| A doctor FAIL that reached nobody but the watchdog | BLOCKING | `t3 doctor check --json` | The watchdog records it on the pulled surface (`t3 <overlay> notify digest`) and pages nobody; no health row yet |
+| Merge-gating critic starved behind newer tasks | BLOCKING | `mcp__teatree__task_list` or `t3 <overlay> tasks list --status pending --json` (the oldest pending critic or reviewing task) | no detector |
+| Quota blindness | BLOCKING | `t3 tokens --cached --json` (an OAuth row with a `healthy` status, a null `utilization_5h` and an old `checked_at`; api_key rows null it by design) | no detector |
+| Red default branch | BLOCKING | `t3 ci fetch-errors main` | Partial only: `teatree.loop.red_set_surface` records `main-red` on the pulled surface (it pages nobody) when two or more open PRs inherit main's failing checks. There is no full detector |
+| Two live tasks for one ticket and phase | DEGRADING | `t3 <overlay> health show --json` (kind `task_relevance`, "tickets with more than one open task in a phase"); `mcp__teatree__task_list` or `t3 <overlay> tasks list --json` for the rows | `factory.task_relevance_health.task_relevance_signals` |
+| An open task its ticket's state no longer calls for (finished ticket, or a shipped ticket past the phase) | DEGRADING | `t3 <overlay> health show --json` (kind `task_relevance`, "open tasks failing the relevance rule"); the rule is `factory.task_relevance.irrelevance_reason` | `factory.task_relevance_health.task_relevance_signals`; it must read 0, and it retires nothing. A never-run coding or debugging row whose checkouts hold unpushed commits is counted apart ("irrelevant open tasks kept for unpushed checkout commits"), and one whose checkout could not be read is counted apart again as unknown ("irrelevant open tasks kept because their checkout could not be read"). `t3 <overlay> tasks retire-irrelevant --dry-run` lists the rows, `--apply` retires them through `factory.task_retirement.retire_irrelevant`, which mints the next step of an unfinished ticket left with no task. The same rule retires rows as they go stale: the save of a merge, retro, delivery or ignore transition and a sync that lands a merge (`factory.task_retirement_signals`), the admission walk and the claim (`factory.task_retirement.retire_if_irrelevant`, `first_relevant_pk`); a run that finishes after its ticket moved past its phase lands superseded and does not advance the ticket |
+| Override left on past its reason | DEGRADING | `t3 loop preset show` (`[manual]` rows, or `[override]` rows under a whole-preset manual override, and their reasons); `t3 loop directives show` | no detector |
+| Schedule firing in the wrong timezone | DEGRADING | `t3 loop preset show` (the active slot's `until` against the operator's clock) | no detector |
+| A cleared PR left unmerged | DEGRADING | `t3 loop self-improve status --limit 30` (`forgotten_merge`) | The `forgotten_merge` detector; the report names what holds the CLEAR in `payload['blocker']` and its summary (`critic_saturated:<kind>`, `critic_live`, `no_critic_dispatched`, `verdict_unmet:<slugs>`, `no_ticket`, `none_found`); its firing does not reach the health chip |
+| Owner-prioritised issue waiting behind older ones | DEGRADING | nothing to read — intake has no priority | no detector |
+| Tracked file matching `.gitignore` | COSMETIC | `git ls-files -ci --exclude-standard` | The `refuse-tracked-ignored-files` prek hook (`scripts/hooks/refuse-tracked-ignored-files.sh`) at commit, and the `tracked-ignored-files` CI job |
+| Dream consolidation far behind | DEGRADING | `t3 <overlay> health show --json` (dream-consolidation-stale, CRITICAL when far behind) | `operational_health._dream_staleness_signals` |
+| Overlay-specific health signal | per the signal's tier | `t3 <overlay> health show --json` | `operational_health._overlay_health_signals` |
+| Stale statusline entry | COSMETIC | `t3 loop self-improve status --limit 30` (`stale_statusline_entry`) | The `stale_statusline_entry` detector |
+
+`t3 <overlay> health show` reconciles before it prints, so every read above that goes through it writes. There is no pure-read form and no exit-coded BLOCKING check yet.
+
+## Checkout safety refusals
+
+Checkout safety refusals are factory decisions: the writing fence retries them internally and records a standing health signal if they persist. Do not create, answer, or dismiss an owner card for a checkout refusal.
+
+## What the call screen reads
+
+The screen reads each call a run makes, word by word; what a script, an interpreter's inline code or a build step that call starts then does is outside it. Removing a git directory, or files outside the run's working tree and temp folders, recursively is on the deny list: not run, no card, on an admin's coordinator run as on any other; git's own discards still raise the card.
+
+It is a second line: a run's pod mounts no Kubernetes secret and holds no forge credential (its environment does carry the model key, its bridge grant and, for an e2e run, the test login), its traffic goes through the egress allowlist where the cluster enforces the network policy, and a run's push is bridged to the worker, which runs the pushed-commit scan and the repository's pre-push hooks before it publishes (`teatree.agent_sandbox.push_gates`; an admin may waive the hooks, never the scan).
+
+## Starting a filed fix sooner
+
+Intake claims the oldest admissible issue first, so a filed fix waits its turn — tell the operator so. The one lever is an admin's message naming the issue: `mcp__teatree__ticket_start` with its link creates the ticket and queues planning. By hand on the host: `t3 <overlay> workspace ticket <url>`, then a planning task through `mcp__teatree__task_create` or `t3 <overlay> tasks create <ticket-pk> --phase planning --reason "…"`. `workspace ticket` also stamps a one-hour external-delivery lease, and the loop dispatches no task on a leased ticket — its reviews included — so even this starts within the hour rather than at once.
+
+## Setting a ticket aside
+
+An admin's words that set a ticket aside, on a start card or in a message, are carried out with `mcp__teatree__ticket_transition` `put_on_hold` and a `reason` in your own words (by hand `t3 <overlay> ticket transition <id> put_on_hold --reason "…"`); the hold records the reason and who placed it. A held ticket gets no card, task, status line or loop work and keeps its checkouts, tasks and issue. `release_hold` restores the state it left; a ticket held or ignored before its planning began also comes back when the admin's message names it through `mcp__teatree__ticket_start`. Words that drop the ticket are carried out with `ignore`.

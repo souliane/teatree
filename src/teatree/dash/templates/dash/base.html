@@ -1,0 +1,20 @@
+{% load static ac_ui dash_nav %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{ project_name|default:"TeaTree" }} · {% block title %}Dashboard{% endblock %}</title>
+  <link rel="icon" href="{% static 'dash/favicon.png' %}">
+  {% include "dash/_app_head.html" %}
+  {% ac_ui_head htmx=True swap_errors=True %}
+  <link rel="stylesheet" href="{% static 'dash/css/brand.css' %}">
+  <link rel="stylesheet" href="{% static 'dash/css/layout.css' %}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' hx-ext="morph">
+{% if brand_logo %}{% static brand_logo as brand_mark %}{% endif %}{% dash_nav as bar %}{% if bar.signed_in_as and bar.sign_out %}{% firstof bar.sign_out as sign_out %}{% endif %}{% ac_app_shell project_name|default:"TeaTree" nav=bar.links current=bar.current brand_mark=brand_mark user=bar.signed_in_as sign_out=sign_out|default:"" %}
+{% if bar.pages %}<nav class="dash-places" data-ui-local="section-nav" aria-label="{{ bar.place }} pages"><ul>{% for page in bar.pages %}<li><a href="{{ page.href }}"{% if page.current %} aria-current="page"{% endif %}>{{ page.label }}{% if page.count %}{% ac_count page.count label=page.counted %}{% endif %}</a></li>{% endfor %}</ul></nav>{% endif %}
+{% block content %}{% endblock %}
+{% endac_app_shell %}
+</body>
+</html>

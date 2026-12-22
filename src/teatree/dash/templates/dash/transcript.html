@@ -1,0 +1,8 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Transcript{% endblock %}
+{% block content %}
+  {% url 'dash:sessions' as sessions_url %}
+  {% ac_page_head "What the agent did" %}{% ac_button "All sessions" href=sessions_url %}{% endac_page_head %}
+  {% include "dash/sections/transcript.html" %}
+{% endblock %}

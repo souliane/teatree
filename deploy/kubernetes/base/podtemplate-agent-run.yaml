@@ -1,0 +1,115 @@
+# The pod of one agent run. The worker reads this template, adds the run's name, conversation and lease, its own node
+# and the Job's limits, and posts it as a Job; the admission policy admits nothing else. The run mounts its own socket
+# folder and its conversation's transcripts, reads the bridge, the run files, the signing key's public half and the
+# seed homes, works in its own ticket's part of the workspace and reaches the internet only through the egress proxy. It mounts no
+# Secret, no token and no configuration, and reads one value of factory-config: the instance's deployment mode, which
+# every role reads there.
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: agent-run
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: agent-run
+  # A large run's disk limit; its CPU and memory are the instance's to declare (teatree/large-run-cpu and -memory).
+  annotations:
+    teatree/large-run-ephemeral-storage: 30Gi
+template:
+  metadata:
+    labels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: agent-run
+  spec:
+    serviceAccountName: agent-run
+    automountServiceAccountToken: false
+    enableServiceLinks: false
+    restartPolicy: Never
+    securityContext:
+      seccompProfile:
+        type: RuntimeDefault
+    containers:
+      - name: agent-run
+        image: teatree
+        env:
+          - name: FACTORY_ROLE
+            value: agent-run
+          # The launchers first (teatree.deploy_layout.RUN_PATH): `t3` is the shim that bridges what needs the worker.
+          - name: PATH
+            value: /src/deploy/image/agent-bin:/opt/factory/venv/bin:/opt/factory/clis/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/factory/.local/bin
+          - name: HTTPS_PROXY
+            value: http://egress-proxy:3128
+          - name: FACTORY_DEPLOYMENT_MODE
+            valueFrom:
+              configMapKeyRef:
+                name: factory-config
+                key: FACTORY_DEPLOYMENT_MODE
+                optional: true
+        # The runner starts as root to own its socket folder and drops each run to the image's user; nothing more.
+        securityContext:
+          runAsUser: 0
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ALL]
+            add:
+              - CHOWN # run_boot: owns the runner folder, hands the home and its mount points to the run's user
+              - SETUID # identity.popen_arguments: the run, the seeding and the cleanup start as the run's user
+              - SETGID # identity.popen_arguments: with the run's group and no supplementary group
+              - KILL # child.kill_group: stops the run's process group, which runs as the run's user
+        # The disk limit covers the home and /tmp volumes and the container's own layer: a run over it is evicted alone.
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+            ephemeral-storage: 2Gi
+          limits:
+            memory: 4Gi
+            ephemeral-storage: 10Gi
+        volumeMounts:
+          - name: home
+            mountPath: /home/factory
+          - name: tmp
+            mountPath: /tmp
+          # The worker adds the run's own ticket folder and its clone (teatree.agent_sandbox.own_places). These two are
+          # every run's: the process tables it answers to, and the prepared test databases, which hold no checkout.
+          - name: workspace
+            mountPath: /home/factory/workspace/.teatree-pod-tables
+            subPath: workspace/.teatree-pod-tables
+          - name: workspace
+            mountPath: /home/factory/workspace/.teatree/test-references
+            subPath: workspace/.teatree/test-references
+          - name: agent-state
+            mountPath: /run/factory-agent-runner
+            subPathExpr: runs/$(FACTORY_AGENT_RUN_NAME)
+          # The one conversation the run continues or starts, so a later pod resumes it and no run sees another's.
+          - name: agent-state
+            mountPath: /home/factory/.claude/projects
+            subPathExpr: claude-projects/$(FACTORY_AGENT_SESSION)
+          - name: agent-state
+            mountPath: /run/factory-agent-bridge
+            subPath: bridge
+            readOnly: true
+          - name: agent-state
+            mountPath: /run/factory-agent-runs
+            subPath: run-files
+            readOnly: true
+          - name: agent-state
+            mountPath: /run/factory-agent-trust
+            subPath: trust
+            readOnly: true
+          - name: agent-state
+            mountPath: /opt/factory/init-homes
+            subPath: init-homes
+            readOnly: true
+    volumes:
+      - name: home
+        emptyDir:
+          sizeLimit: 2Gi
+      - name: tmp
+        emptyDir:
+          sizeLimit: 4Gi
+      - name: workspace
+        persistentVolumeClaim:
+          claimName: home
+      - name: agent-state
+        persistentVolumeClaim:
+          claimName: agent-state

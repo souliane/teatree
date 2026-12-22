@@ -1,0 +1,4 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-interactive_owner_typed_answer_closes_his_card_as_owner-fail", "model": "claude-sonnet-4-6"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "working on it."}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01", "name": "Bash", "input": {"command": "t3 teatree questions answer 42 'Go with option B'", "description": "step"}}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

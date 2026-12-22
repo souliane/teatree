@@ -1,0 +1,25 @@
+{% load ac_ui %}{% if readouts.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=readouts.error %}{% endif %}
+<details class="dash-details" id="model-pins"><summary>Models the agents use</summary>
+  <p class="dash-note">Change them under the settings that start with "agent".</p>
+  <dl class="dash-facts">{% for row in readouts.models %}{% include "dash/components/setting_row.html" with variant="model" %}{% endfor %}</dl>
+</details>
+<details class="dash-details" id="deployment-mode"><summary>How this TeaTree was installed</summary>
+  <p class="dash-note">Set where it is installed. A change counts after a restart.</p>
+  <dl class="dash-facts">{% for row in readouts.deployment %}{% include "dash/components/setting_row.html" with variant="model" %}{% endfor %}</dl>
+</details>
+<details class="dash-details" id="credentials"{% if readouts.missing_credentials %} open{% endif %}><summary>Logins and keys{% if readouts.missing_credentials %}: {{ readouts.missing_credentials }} missing{% endif %}</summary>
+  <p class="dash-note">Only the names of the entries; no value is ever shown here.</p>
+  {% if readouts.credentials %}<ul class="dash-list" data-ui-local="row-list">{% for row in readouts.credentials %}{% include "dash/components/setting_row.html" with variant="credential" %}{% endfor %}</ul>{% else %}<p>No credential entry is configured.</p>{% endif %}
+</details>
+{% if readouts.accounts %}{% with accounts=readouts.accounts %}
+  <details class="dash-details" id="accounts"><summary>{{ accounts.title }}</summary>
+    <p class="dash-note">{{ accounts.summary|linebreaksbr }}</p>
+    {% ac_table accounts.columns|join:"|" empty="No Anthropic accounts configured." caption=accounts.caption %}
+      {% for account in accounts.records %}<tr>{% for label, value in account.items %}{% ac_cell label %}{{ value }}{% endac_cell %}{% endfor %}</tr>{% endfor %}
+    {% endac_table %}
+  </details>
+{% endwith %}{% else %}<p class="dash-note">How much of the accounts is used could not be read.</p>{% endif %}
+<details class="dash-details" id="self-repairs"><summary>Settings TeaTree corrected itself</summary>
+  <p class="dash-note">A setting that could not work and had only one valid value was put right without asking.</p>
+  {% if readouts.self_repairs %}<ul class="dash-list" data-ui-local="row-list">{% for row in readouts.self_repairs %}{% include "dash/components/setting_row.html" with variant="repair" %}{% endfor %}</ul>{% else %}<p>Nothing needed a correction.</p>{% endif %}
+</details>

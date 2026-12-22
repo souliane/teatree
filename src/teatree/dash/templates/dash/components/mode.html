@@ -1,0 +1,9 @@
+{% load ac_ui dash_format %}{% if variant == "full" %}{% url "dash:mode-switch" as switch_url %}
+<div class="dash-stack" data-component="mode" data-object="mode" data-variant="full">
+  {% include "dash/components/preset_row.html" with variant="line" line=mode.active_preset link=True %}
+  {% if not mode.fleet_admits %}<div id="fleet-line">{% ac_notice tone="danger" %}No loop runs in this preset, so nothing starts and nothing is answered. Choose another one to go on.{% endac_notice %}</div>{% endif %}
+  <div class="dash-row">{% for name in mode.switch_options %}{% if name == mode.mode_name %}{% ac_button name|preset_title kind="primary" pressed=True post=switch_url hidden_mode=name hx_target="#loops-body" hx_swap="morph:innerHTML" %}{% else %}{% ac_button name|preset_title pressed=False post=switch_url hidden_mode=name hx_target="#loops-body" hx_swap="morph:innerHTML" %}{% endif %}{% endfor %}</div>
+</div>
+{% elif variant == "compact" %}
+<p data-component="mode" data-object="mode" data-variant="compact"><strong>{{ band.mode|preset_title }}</strong>{% if band.source == "schedule" %}, as the schedule says{% elif band.source == "override" %}, chosen by hand{% endif %}. <a href="{% url 'dash:loops' %}">Change what runs</a></p>
+{% endif %}

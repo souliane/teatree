@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The command Claude starts for the teatree MCP server in a run pod: the server itself runs in the worker.
+exec /opt/factory/venv/bin/python -P -m teatree.agent_sandbox.bridge_client mcp "$@"

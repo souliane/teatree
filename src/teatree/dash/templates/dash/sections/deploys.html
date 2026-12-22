@@ -1,0 +1,10 @@
+{% load ac_ui %}{% ac_section "Updates" id="deploys" %}
+  {% if deploys.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=deploys.error %}{% endif %}
+  {% if deploys.deploys %}<details class="dash-details"><summary>What the last updates of TeaTree interrupted</summary>
+  {% ac_table "Version|Replaced|Took no new work for|Runs interrupted" %}{% for row in deploys.deploys %}<tr data-deploy="{{ row.generation }}">
+    {% ac_cell "Version" primary=True code=True %}{{ row.generation }}{% endac_cell %}
+    {% ac_cell "Replaced" %}{{ row.drain_started|timesince }} ago{% endac_cell %}
+    {% ac_cell "Took no new work for" %}{{ row.closed_minutes }} min{% if row.draining %}, still draining{% endif %}{% endac_cell %}
+    {% ac_cell "Runs interrupted" %}{{ row.runs_cut }}{% endac_cell %}
+  </tr>{% endfor %}{% endac_table %}</details>{% elif not deploys.error %}<p>TeaTree was not updated while it worked.</p>{% endif %}
+{% endac_section %}

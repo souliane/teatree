@@ -1,0 +1,491 @@
+# What each live-control claim is proven by, row by row. Validated by tests/scripts/test_live_control_proof_matrix.py.
+# class: real_provider (a billed model ran) | integration (real protocol, no model) | mock | not_run.
+# status: pass | partial | gap | not_run. A pass row asserts BOTH the text effect and the typed receipt (nonce_and_typed),
+# exits clean, and is never class not_run. A real_provider row carries every receipt field; a receipt is kept with its scope.
+# A value that looks like a credential or a private path makes the validator refuse the file.
+
+schema_version = 1
+
+[required]
+cells = [
+  "claude_sdk/send/coding/accepted_current_turn",
+  "claude_sdk/receive/coding/accepted_current_turn",
+  "pydantic_ai/send/coding/accepted_inbox_read",
+  "pydantic_ai/receive/coding/accepted_current_turn",
+  "claude_sdk/send_receive/planning/accepted_current_turn",
+  "claude_sdk/send_receive/reviewing/accepted_current_turn",
+  "claude_sdk/send_receive/critic_reviewing/accepted_current_turn",
+  "attended_claude/send/attended/accepted_inbox_read",
+  "attended_claude/receive/attended/accepted_inbox_read",
+  "claude_sdk/steer/coding/accepted_current_turn",
+  "pydantic_ai/steer/coding/accepted_current_turn",
+  "controller/steer/any/rejected:turn_ended",
+  "controller/steer/any/rejected:too_large",
+  "controller/steer/any/unknown_delivery",
+  "controller/steer/any/rejected:stale_command",
+  "controller/steer/any/offline",
+  "claude_sdk/follow_up/coding/accepted_new_turn",
+  "pydantic_ai/follow_up/coding/accepted_new_turn",
+  "controller/follow_up/any/offline",
+  "claude_sdk/pause_resume/coding/paused",
+  "controller/pause_resume/any/rejected:turn_ended",
+  "pydantic_ai/pause_resume/coding/paused",
+  "claude_sdk/escalate/coding/completed",
+  "pydantic_ai/escalate/coding/completed",
+  "claude_sdk/slack_thread/coding/accepted_current_turn",
+  "pydantic_ai/slack_thread/coding/accepted_current_turn",
+  "controller/send/any/rejected:session_closed",
+  "controller/send/any/accepted_inbox_read",
+  "controller/restart/any/rejected:session_closed",
+  "controller/ancestry/any/rejected:permission_denied",
+  "controller/container_recreation/any/offline",
+  "claude_sdk/compaction/coding/completed",
+  "pydantic_ai/compaction/coding/completed",
+]
+
+# ---- real-provider baselines: no receipt is stored in this repository, so none is promoted ----
+
+[[row]]
+id = "pairing_claude_to_claude"
+cells = ["claude_sdk/send/coding/accepted_current_turn", "claude_sdk/receive/coding/accepted_current_turn"]
+node = "tests/integration/live_control/test_live_pairings.py::LivePairingsTests::test_claude_to_claude_nonce_reaches_recipient_output"
+class = "not_run"
+gate_env = "T3_LIVE_PAIRINGS"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "Claude sender to Claude recipient"
+reason = "its receipt is not stored in this repository, so it is not promoted"
+
+[[row]]
+id = "phase_planning_mailbox"
+cells = ["claude_sdk/send_receive/planning/accepted_current_turn"]
+node = "tests/integration/live_control/test_live_phases.py::LivePhaseTests::test_planning_sends_and_receives_with_mailbox_only_writes"
+class = "not_run"
+gate_env = "T3_LIVE_PHASES"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "Claude planning phase, mailbox as the only write"
+reason = "its receipt is not stored in this repository, so it is not promoted"
+
+[[row]]
+id = "phase_reviewing_mailbox"
+cells = ["claude_sdk/send_receive/reviewing/accepted_current_turn"]
+node = "tests/integration/live_control/test_live_phases.py::LivePhaseTests::test_reviewing_sends_and_receives_with_mailbox_only_writes"
+class = "not_run"
+gate_env = "T3_LIVE_PHASES"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "Claude reviewing phase, mailbox as the only write"
+reason = "its receipt is not stored in this repository, so it is not promoted"
+
+[[row]]
+id = "phase_critic_reviewing_mailbox"
+cells = ["claude_sdk/send_receive/critic_reviewing/accepted_current_turn"]
+node = "tests/integration/live_control/test_live_phases.py::LivePhaseTests::test_critic_reviewing_sends_and_receives_with_mailbox_only_writes"
+class = "not_run"
+gate_env = "T3_LIVE_PHASES"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "Claude critic_reviewing phase, mailbox as the only write"
+reason = "its receipt is not stored in this repository, so it is not promoted"
+
+[[row]]
+id = "attended_claude_plugin_server"
+cells = ["attended_claude/send/attended/accepted_inbox_read", "attended_claude/receive/attended/accepted_inbox_read"]
+node = "tests/integration/live_control/test_live_attended_claude.py::LiveAttendedClaudeTests::test_a_real_claude_session_on_the_plugin_server_exchanges_nonces_with_a_worker_peer"
+class = "not_run"
+gate_env = "T3_LIVE_INTERACTIVE"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "attended Claude on the plugin server exchanging nonces with a worker peer"
+reason = "its receipt is not stored in this repository, so it is not promoted"
+
+[[row]]
+id = "attended_claude_interactive"
+cells = ["attended_claude/send/attended/accepted_inbox_read", "attended_claude/receive/attended/accepted_inbox_read"]
+node = "tests/integration/live_control/test_live_interactive.py::LiveInteractiveTests::test_attended_peer_and_real_agent_exchange_nonces_both_ways"
+class = "not_run"
+gate_env = "T3_LIVE_INTERACTIVE"
+baseline = true
+receipt_assertion = "or_inbox"
+status = "not_run"
+scope = "the outbound assertion accepts accepted_inbox_read or queued_in_inbox, which is not proof that the text was read"
+reason = "its outbound assertion is an OR with queued_in_inbox; it needs the typed receipt alone before it can pass"
+
+[[row]]
+id = "claude_steer_smoke"
+cells = ["claude_sdk/steer/coding/accepted_current_turn"]
+node = "tests/integration/live_control/test_live_smoke.py::LiveSmokeTests::test_a_real_running_session_accepts_a_steer_into_its_current_turn"
+class = "not_run"
+gate_env = "T3_LIVE_CONTROL_SMOKE"
+baseline = false
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "a real running Claude session accepting a steer into its current turn"
+reason = "its receipt is not stored in this repository, so it is not promoted"
+
+[[row]]
+id = "claude_follow_up_smoke"
+cells = ["claude_sdk/follow_up/coding/accepted_new_turn"]
+node = "tests/integration/live_control/test_live_follow_up_smoke.py::LiveFollowUpSmokeTests::test_real_claude_starts_one_follow_up_turn_and_replays_its_receipt"
+class = "not_run"
+gate_env = "T3_LIVE_CONTROL_SMOKE"
+baseline = false
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "a real Claude session starting one follow-up turn and replaying its receipt"
+reason = "its receipt is not stored in this repository, so it is not promoted"
+
+[[row]]
+id = "claude_escalate"
+cells = ["claude_sdk/escalate/coding/completed"]
+node = "tests/integration/live_control/test_live_escalate.py::LiveClaudeEscalateTests::test_the_claude_tool_tells_a_live_coordinator_the_nonce_over_the_mailbox"
+class = "not_run"
+gate_env = "T3_LIVE_ESCALATE"
+baseline = false
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "Claude escalation tool reaching a live coordinator over the mailbox"
+reason = "no receipt is stored in this repository"
+
+[[row]]
+id = "slack_thread_live_claude"
+cells = ["claude_sdk/slack_thread/coding/accepted_current_turn"]
+node = "tests/integration/live_control/test_live_slack_thread.py::LiveSlackThreadTests::test_owner_reply_reaches_bound_live_task_and_foreign_sender_does_not"
+class = "not_run"
+gate_env = "T3_LIVE_SLACK_THREAD"
+baseline = false
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "an owner reply in a bound thread reaching the live task; a foreign sender not reaching it"
+reason = "needs the real Slack listener and a live model, run by the coordinator"
+
+# ---- Pydantic live nodes: need the approved isolated testing credential, which only the coordinator holds ----
+
+[[row]]
+id = "pydantic_live_sender"
+cells = ["pydantic_ai/send/coding/accepted_inbox_read"]
+node = "tests/integration/live_control/test_live_pydantic_lane.py::LivePydanticLaneTests::test_sender_calls_mailbox_tool_and_recipient_reads_the_nonce"
+class = "not_run"
+gate_env = "T3_LIVE_PYDANTIC_MAILBOX"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "a Pydantic agent calling the mailbox tool; its recipient reading the nonce"
+reason = "not run here: pending the coordinator run"
+
+[[row]]
+id = "pydantic_live_receive"
+cells = ["pydantic_ai/receive/coding/accepted_current_turn", "pydantic_ai/steer/coding/accepted_current_turn"]
+node = "tests/integration/live_control/test_live_pydantic_nonce.py::LivePydanticNonceTests::test_a_real_router_run_carries_the_admitted_nonce_in_its_next_request_body"
+class = "not_run"
+gate_env = "T3_LIVE_PYDANTIC_MAILBOX"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "the admitted nonce appears in the next model request body"
+reason = "not run here: pending the coordinator run"
+
+[[row]]
+id = "pydantic_live_pause_resume"
+cells = ["pydantic_ai/pause_resume/coding/paused"]
+node = "tests/integration/live_control/test_live_pydantic_lane.py::LivePydanticLaneTests::test_pause_preserves_completed_tool_work_and_resume_reads_it"
+class = "not_run"
+gate_env = "T3_LIVE_PYDANTIC_MAILBOX"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "pause keeps completed tool work; resume reads it. A pass here with a failing pytest or resource session is not a clean pass"
+reason = "not run here: pending the coordinator run"
+
+[[row]]
+id = "pydantic_live_follow_up"
+cells = ["pydantic_ai/follow_up/coding/accepted_new_turn"]
+node = "tests/integration/live_control/test_live_pydantic_lane.py::LivePydanticLaneTests::test_idle_follow_up_replays_one_receipt_and_starts_one_turn"
+class = "not_run"
+gate_env = "T3_LIVE_PYDANTIC_MAILBOX"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "idle follow-up replaying one receipt and starting one turn"
+reason = "not run here: pending the coordinator run"
+
+[[row]]
+id = "pydantic_live_compaction"
+cells = ["pydantic_ai/compaction/coding/completed"]
+node = "tests/integration/live_control/test_live_pydantic_lane.py::LivePydanticLaneTests::test_compaction_fires_only_at_the_small_window_and_pins_the_operator_steer"
+class = "not_run"
+gate_env = "T3_LIVE_PYDANTIC_MAILBOX"
+baseline = true
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "small-window compaction pinning the operator steer"
+reason = "not run here: pending the coordinator run"
+
+[[row]]
+id = "pydantic_live_escalate"
+cells = ["pydantic_ai/escalate/coding/completed"]
+node = "tests/integration/live_control/test_live_escalate.py::LivePydanticEscalateTests::test_the_native_tool_writes_the_request_and_resumes_the_threads_coordinator"
+class = "not_run"
+gate_env = "T3_LIVE_PYDANTIC_MAILBOX"
+baseline = false
+receipt_assertion = "nonce_and_typed"
+status = "not_run"
+scope = "the native tool writing the request and resuming the thread's coordinator"
+reason = "not run here: pending the coordinator run"
+
+# ---- proofs that need no credential ----
+
+[[row]]
+id = "duplicate_key_inbox"
+cells = ["controller/send/any/accepted_inbox_read"]
+node = "tests/integration/live_control/test_live_duplicate.py::test_duplicate_send_key_keeps_one_message_and_reports_late_acceptance"
+class = "integration"
+gate_env = "T3_LIVE_DUPLICATE"
+receipt_assertion = "nonce_and_typed"
+status = "pass"
+exit = "clean"
+scope = "one key keeps one inbox message; a retry after the read reports accepted_inbox_read; in-process broker"
+
+[[row]]
+id = "offline_recipient"
+cells = ["controller/send/any/rejected:session_closed"]
+node = "tests/integration/live_control/test_live_offline.py::test_offline_recipient_returns_session_closed"
+class = "integration"
+gate_env = "T3_LIVE_OFFLINE"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "typed refusal of an unknown address; the text effect is not asserted"
+
+[[row]]
+id = "restart_temporary_broker"
+cells = ["controller/restart/any/rejected:session_closed"]
+node = "tests/integration/live_control/test_live_restart.py::test_worker_restart_refuses_the_pre_restart_address"
+class = "integration"
+gate_env = "T3_LIVE_RESTART"
+label = "temporary-broker restart"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "a second in-process broker refuses an address of the first; no worker process is restarted"
+
+[[row]]
+id = "permission_denial_patched_ancestry"
+cells = ["controller/ancestry/any/rejected:permission_denied"]
+node = "tests/integration/live_control/test_live_permission_denial.py::test_worker_descendant_join_returns_permission_denied"
+class = "integration"
+gate_env = "T3_LIVE_PERMISSION_DENIAL"
+label = "patched ancestry"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "the worker-trust check is patched in the child process, so the real ancestry walk is not exercised"
+
+[[row]]
+id = "worker_process_restart"
+cells = [
+  "controller/steer/any/unknown_delivery",
+  "controller/steer/any/rejected:stale_command",
+  "controller/steer/any/offline",
+]
+node = "tests/teatree_box_probe/test_worker_restart.py::test_a_worker_killed_with_a_steer_in_flight_leaves_unknown_delivery_and_nothing_replays"
+class = "integration"
+receipt_assertion = "nonce_and_typed"
+status = "pass"
+exit = "clean"
+scope = "a scripted worker subprocess (the real mailbox broker and live registry around a scripted session, not the t3 worker loop) killed with a steer in flight: unknown_delivery, no replay, stale_command on a restarted attempt, offline with no worker"
+
+[[row]]
+id = "recipient_disconnect"
+cells = ["controller/send/any/rejected:session_closed"]
+node = "tests/teatree_box_probe/test_recipient_disconnect.py::test_a_recipient_that_disconnects_during_a_send_settles_it_as_session_closed"
+class = "integration"
+receipt_assertion = "nonce_and_typed"
+status = "pass"
+exit = "clean"
+scope = "the sent text sits unread in the recipient's inbox; unregistering the recipient settles the pending send as session_closed and drops the inbox; in-process broker"
+
+[[row]]
+id = "idle_window_expiry_race"
+cells = ["controller/follow_up/any/offline"]
+node = "tests/teatree_box_probe/test_idle_races.py::test_a_follow_up_racing_the_idle_window_expiry_never_starts_a_turn"
+class = "integration"
+receipt_assertion = "nonce_and_typed"
+status = "pass"
+exit = "clean"
+scope = "a follow-up arriving after the idle window closed starts no turn"
+
+[[row]]
+id = "turn_end_race"
+cells = ["controller/steer/any/rejected:turn_ended"]
+node = "tests/teatree_box_probe/test_idle_races.py::test_a_steer_racing_the_turn_end_is_turn_ended_and_never_starts_a_turn"
+class = "integration"
+receipt_assertion = "nonce_and_typed"
+status = "pass"
+exit = "clean"
+scope = "a steer arriving after the turn ended is turn_ended and starts no turn"
+
+[[row]]
+id = "pause_turn_end_race"
+cells = ["controller/pause_resume/any/rejected:turn_ended"]
+node = "tests/teatree_box_probe/test_idle_races.py::test_a_pause_racing_the_turn_end_is_turn_ended_and_interrupts_nothing"
+class = "integration"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "a pause arriving after the turn ended is turn_ended and interrupts nothing; a pause carries no text, so no text effect is asserted"
+
+[[row]]
+id = "steer_admission_too_large"
+cells = ["controller/steer/any/rejected:too_large"]
+node = "tests/teatree_box_probe/test_steer_admission.py::test_an_oversize_steer_is_refused_too_large_before_it_reaches_the_session"
+class = "integration"
+receipt_assertion = "nonce_and_typed"
+status = "pass"
+exit = "clean"
+scope = "an oversize steer is refused before it reaches the session; a normal steer is accepted with its framed text"
+
+# ---- deterministic proofs of the unit suite ----
+
+[[row]]
+id = "claude_steer_admission"
+cells = ["claude_sdk/steer/coding/accepted_current_turn"]
+node = "tests/teatree_agents/test_live_control.py::test_the_input_reaches_the_agent_named_as_operator_input_that_keeps_its_envelope"
+class = "mock"
+receipt_assertion = "nonce_and_typed"
+status = "partial"
+scope = "controller framing against a scripted session; no Claude process"
+
+[[row]]
+id = "pydantic_steer_admission"
+cells = ["pydantic_ai/steer/coding/accepted_current_turn"]
+node = "tests/teatree_agents/test_pydantic_ai_steering.py::test_a_running_pydantic_ai_session_admits_input_before_its_next_request"
+class = "mock"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "input is admitted before the next model request; scripted model"
+
+[[row]]
+id = "claude_follow_up_idle"
+cells = ["claude_sdk/follow_up/coding/accepted_new_turn"]
+node = "tests/teatree_agents/test_live_control_integration.py::LiveControlIntegrationTests::test_after_the_window_closes_a_follow_up_is_offline_and_starts_nothing"
+class = "mock"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "the real runner and a stream-json fake Claude CLI; the window closes and the follow-up is offline"
+
+[[row]]
+id = "pydantic_follow_up_vendored"
+cells = ["pydantic_ai/follow_up/coding/accepted_new_turn"]
+node = "tests/teatree_agents/test_pydantic_ai_steering.py::test_an_idle_pydantic_session_takes_a_follow_up_as_a_new_turn"
+class = "mock"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "an idle Pydantic session takes a follow-up as a new turn; scripted model"
+
+[[row]]
+id = "claude_pause_vendored"
+cells = ["claude_sdk/pause_resume/coding/paused"]
+node = "tests/teatree_agents/test_live_control.py::test_pause_interrupts_the_running_turn_and_settles_a_paused_receipt"
+class = "mock"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "pause interrupts the running turn and settles a paused receipt; scripted session"
+
+[[row]]
+id = "claude_compaction_restatement"
+cells = ["claude_sdk/compaction/coding/completed"]
+node = "tests/teatree_agents/test_live_control.py::test_a_compaction_restates_only_the_accepted_operator_directions_once"
+class = "mock"
+receipt_assertion = "nonce_and_typed"
+status = "partial"
+scope = "controller restates accepted directions once per reported compaction; scripted session, no Claude process"
+
+[[row]]
+id = "slack_thread_hop_claude"
+cells = ["claude_sdk/slack_thread/coding/accepted_current_turn"]
+node = "tests/integration/slack_bridge_e2e/test_thread_session_harnesses.py::ClaudeSdkThreadHopTests::test_a_thread_directive_reaches_the_hook_boundary"
+class = "mock"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "a thread directive reaching the hook boundary; scripted Slack backend"
+
+[[row]]
+id = "slack_thread_hop_pydantic"
+cells = ["pydantic_ai/slack_thread/coding/accepted_current_turn"]
+node = "tests/integration/slack_bridge_e2e/test_thread_session_harnesses.py::PydanticAiThreadHopTests::test_a_thread_directive_reaches_the_next_model_request"
+class = "mock"
+receipt_assertion = "typed_only"
+status = "partial"
+scope = "a thread directive reaching the next model request; scripted Slack backend"
+
+# ---- named gaps: no node proves these today ----
+
+[[row]]
+id = "gap_real_process_ancestry"
+cells = ["controller/ancestry/any/rejected:permission_denied"]
+node = ""
+class = "not_run"
+receipt_assertion = "nonce_and_typed"
+status = "gap"
+scope = "a real descendant of a real worker process refused by the real /proc ancestry walk"
+reason = "the only ancestry proof patches the trust check; the real walk has no node"
+
+[[row]]
+id = "gap_container_recreation"
+cells = ["controller/container_recreation/any/offline"]
+node = ""
+class = "not_run"
+receipt_assertion = "nonce_and_typed"
+status = "gap"
+scope = "recreating the worker container with harness session stores kept and live mailbox contents dropped"
+reason = "needs a container runtime; no node recreates the container"
+
+# ---- negative controls: disabling the seam makes the named node exit 1; with the seam intact it exits 0 ----
+
+[[negative_control]]
+id = "routing"
+category = "routing"
+seam = "teatree.loop.slack_answer.session_routing._live_session"
+disable = "returns_none"
+targets = [
+  "tests/teatree_loop/slack_answer/test_session_routing.py::TestBoundTicketThread::test_operator_direction_reaches_the_existing_task_once",
+]
+
+[[negative_control]]
+id = "binding"
+category = "binding"
+seam = "teatree.core.models.thread_binding.ThreadBinding.bind"
+disable = "returns_none"
+targets = [
+  "tests/teatree_loop/slack_answer/test_session_routing.py::TestBoundTicketThread::test_nested_request_binds_the_thread_root",
+]
+
+[[negative_control]]
+id = "admission"
+category = "admission"
+seam = "teatree.agents.live_control.LiveSessionController._admission_refusal"
+disable = "returns_none"
+targets = [
+  "tests/teatree_box_probe/test_steer_admission.py::test_an_oversize_steer_is_refused_too_large_before_it_reaches_the_session",
+]
+
+[[negative_control]]
+id = "follow_up"
+category = "follow_up"
+seam = "teatree.agents.live_control.LiveSessionController._start_turn"
+disable = "returns_none"
+targets = [
+  "tests/teatree_agents/test_live_control.py::test_an_idle_follow_up_claims_one_turn_and_a_duplicate_returns_its_receipt",
+]
+
+[[negative_control]]
+id = "cleanup"
+category = "cleanup"
+seam = "teatree.utils.process_group._kill_group"
+disable = "returns_none"
+targets = [
+  "tests/teatree_utils/test_process_group.py::TestStopProcessGroup::test_a_command_that_ignores_term_dies_with_its_children",
+]

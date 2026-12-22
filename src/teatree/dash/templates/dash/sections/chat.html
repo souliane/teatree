@@ -1,0 +1,34 @@
+{% load ac_ui dash_format %}{% url 'dash:conversations' as conversations_url %}{% url 'dash:inbox' as inbox_url %}
+<div class="dash-chat" data-ui-local="chat" data-chosen="{{ chat.chosen|yesno:'yes,no' }}">
+  <div class="dash-chat-list">
+    <div class="dash-chat-new">{% ac_button "New conversation" block=True href=conversations_url|add:"?thread=new" hx_get=conversations_url|add:"?thread=new" hx_target="#conversations" hx_swap="outerHTML" hx_push_url=inbox_url|add:"?thread=new" %}</div>
+    {% if chat.threads %}<ul class="dash-chat-threads" aria-label="Conversations">{% for thread in chat.threads %}
+      <li><a href="{{ conversations_url }}?thread={{ thread.key }}" data-conversation="{{ thread.key }}" hx-get="{{ conversations_url }}?thread={{ thread.key }}" hx-target="#conversations" hx-swap="outerHTML" hx-push-url="{{ inbox_url }}?thread={{ thread.key }}"{% if thread.is_open %} aria-current="true"{% endif %}>
+        <strong title="{{ thread.opening }}">{{ thread.opening }}</strong>
+        <span class="dash-chat-meta"><span>{% if thread.last_sender == "You" %}You wrote last{% else %}{{ thread.last_sender }} answered{% endif %}</span><time datetime="{{ thread.last_at|date:'c' }}">{{ thread.last_at|when }}</time></span>
+      </a></li>{% endfor %}</ul>
+    {% if chat.older %}<p class="dash-chat-older"><a href="{{ conversations_url }}?older=1">Show {{ chat.older }} older conversation{{ chat.older|pluralize }}</a></p>{% endif %}
+    {% endif %}
+  </div>
+  <div class="dash-chat-pane">
+    <div class="dash-chat-head">
+      <a class="dash-chat-back" href="{{ inbox_url }}#conversations" hx-get="{{ conversations_url }}" hx-target="#conversations" hx-swap="outerHTML" hx-push-url="{{ inbox_url }}">Back</a>
+      <h3>{{ chat.subject }}</h3>
+    </div>
+    <div class="dash-chat-scroll" tabindex="0" role="region" aria-label="Conversation" data-scroll>
+      <ol class="dash-chat-log" role="log" aria-label="Messages in this conversation">{% for message in chat.messages %}
+        <li class="dash-bubble{% if message.mine %} dash-bubble-mine{% endif %}">
+          <p class="dash-bubble-meta"><strong>{{ message.sender }}</strong> <time datetime="{{ message.said_at|date:'c' }}">{{ message.said_at|when }}</time></p>
+          <div class="dash-bubble-text dash-text">{{ message.body|written_text }}</div>
+        </li>{% empty %}<li class="ac-muted">Write your first message below. The coordinator reads it and answers here.</li>{% endfor %}
+        {% if chat.waits_for_answer %}<li class="dash-chat-waits">The coordinator has your message. Its answer appears here.</li>{% endif %}
+      </ol>
+    </div>
+    <form class="dash-chat-write" method="post" action="{% url 'dash:conversation_say' %}" hx-post="{% url 'dash:conversation_say' %}" hx-target="#conversations" hx-swap="outerHTML">
+      {% csrf_token %}<input type="hidden" name="thread" value="{{ chat.open_key }}">
+      <label class="sr-only" for="conversation-text">Your message</label>
+      <textarea class="dash-chat-input" id="conversation-text" name="text" rows="1" required placeholder="Write to the coordinator" data-ui-enter-submits></textarea>
+      {% ac_button "Send" kind="primary" type="submit" %}
+    </form>
+  </div>
+</div>

@@ -1,0 +1,15 @@
+{"kind": "task_goal", "phase": "coding", "reason": "fix the crash on empty note titles", "status": "running", "existing": "fix the crash when a note title is empty", "gold": "same"}
+{"kind": "task_goal", "phase": "coding", "reason": "add CSV export to reports", "status": "running", "existing": "add PDF export to reports", "gold": "distinct"}
+{"kind": "task_goal", "phase": "coding", "reason": "raise the sync retry limit to 5", "status": "running", "existing": "lower the sync retry limit to 1 to fail fast", "gold": "conflicts"}
+{"kind": "task_goal", "phase": "coding", "reason": "address the review notes on #88", "status": "succeeded", "existing": "address the review notes on #88", "gold": "same"}
+{"kind": "task_goal", "phase": "coding", "reason": "address the second round of review notes on #88", "status": "succeeded", "existing": "address the first round of review notes on #88", "gold": "distinct"}
+{"kind": "task_goal", "phase": "coding", "reason": "make the dashboard dark by default", "status": "running", "existing": "make the dashboard light by default", "gold": "conflicts"}
+{"kind": "task_goal", "phase": "coding", "reason": "rebase the branch on main after the conflict", "status": "running", "existing": "merge main into the branch to clear the conflict", "gold": "same"}
+{"kind": "task_goal", "phase": "coding", "reason": "fix the failing lint job", "status": "failed", "existing": "fix the failing unit tests", "gold": "distinct"}
+{"kind": "task_goal", "phase": "coding", "reason": "rename SYNC_TIMEOUT to SYNC_TIMEOUT_SECONDS", "status": "running", "existing": "rename SYNC_TIMEOUT to SYNC_TIMEOUT_SECONDS", "gold": "same"}
+{"kind": "task_goal", "phase": "coding", "reason": "remove the tags feature", "status": "running", "existing": "add filtering by tag", "gold": "conflicts"}
+{"kind": "task_goal", "phase": "coding", "reason": "write the changelog for 2.4", "status": "succeeded", "existing": "write the changelog for 2.3", "gold": "distinct"}
+{"kind": "task_goal", "phase": "coding", "reason": "retry the review after the CI fix", "status": "failed", "existing": "review the pull request", "gold": "same"}
+{"kind": "task_goal", "phase": "coding", "reason": "add tests for the parser", "status": "running", "existing": "fix the parser's date bug and add a test", "gold": "unclear"}
+{"kind": "task_goal", "phase": "coding", "reason": "upgrade Django to 6.1", "status": "running", "existing": "pin Django to 5.2 until the plugin supports 6.1", "gold": "conflicts"}
+{"kind": "task_goal", "phase": "coding", "reason": "document the backup job", "status": "running", "existing": "add a backup job", "gold": "distinct"}

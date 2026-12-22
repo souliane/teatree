@@ -1,0 +1,60 @@
+# Builds the two deploy images; main publishes them to the repository owner's GitHub Container Registry.
+#
+# Pull requests build only: their job may not write packages and pushes nothing. Main always rebuilds the base, so no
+# image a pull request built is ever published or built on. The base is tagged by a hash of what its build reads
+# (deploy/image/base-tag.sh), the runtime by the commit plus `latest`; the job summary carries the runtime digest.
+name: Publish images
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - deploy/image/**
+      - pyproject.toml
+      - uv.lock
+      - uv-overrides.txt
+      - scripts/ci/build-images.sh
+      - .github/workflows/publish-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-image-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: &runner ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build both images here, reusing a base main published for the same inputs
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: scripts/ci/build-images.sh "$OWNER"
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: *runner
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to the registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Rebuild the base, build the runtime on it and publish both
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: scripts/ci/build-images.sh "$OWNER" --publish

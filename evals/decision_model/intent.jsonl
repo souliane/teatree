@@ -1,0 +1,10 @@
+{"kind": "intent", "reply": "what are you working on right now?", "gold": "answerable_question"}
+{"kind": "intent", "reply": "which pull requests are still open?", "gold": "answerable_question"}
+{"kind": "intent", "reply": "why did the nightly export get slower last week?", "gold": "question"}
+{"kind": "intent", "reply": "add a dark mode toggle to the settings page", "gold": "instruction"}
+{"kind": "intent", "reply": "the export still drops the last row", "gold": "instruction"}
+{"kind": "intent", "reply": "you merged the wrong branch, revert it", "gold": "correction"}
+{"kind": "intent", "reply": "that is not what I asked: the button goes on the left", "gold": "correction"}
+{"kind": "intent", "reply": "the staging box restarts tonight at 22:00", "gold": "fyi"}
+{"kind": "intent", "reply": "thanks", "gold": "noise"}
+{"kind": "intent", "reply": "ok", "gold": "noise"}

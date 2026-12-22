@@ -1,0 +1,7 @@
+# The Slack Socket Mode listener, for an instance that talks to people over Slack. It starts without a Slack token
+# and waits until one is stored.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - slack-listener.yaml

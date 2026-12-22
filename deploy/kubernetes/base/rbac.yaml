@@ -1,0 +1,56 @@
+# The worker reads its own pod (to name its node) and the pods that mount the checkouts; its Job rights follow below,
+# and the secret-writer component adds the writer's.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: worker-pods
+  labels:
+    app.kubernetes.io/name: teatree
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: worker-pods
+  labels:
+    app.kubernetes.io/name: teatree
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: worker-pods
+subjects:
+  - kind: ServiceAccount
+    name: worker
+---
+# The worker reads the run template and starts, lists and deletes its runs' Jobs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: worker-runs
+  labels:
+    app.kubernetes.io/name: teatree
+rules:
+  - apiGroups: [""]
+    resources: [podtemplates]
+    resourceNames: [agent-run]
+    verbs: [get]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: worker-runs
+  labels:
+    app.kubernetes.io/name: teatree
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: worker-runs
+subjects:
+  - kind: ServiceAccount
+    name: worker

@@ -1,0 +1,116 @@
+# Statements a PR title/body must not make when the merge keystone merges it: each one is the PR admitting it is
+# unverified or incomplete. The ONE list, read by teatree.core.gates.merge_disclosure_gate and by the guard-rail
+# ratchet (teatree.quality.guard_rail_ratchet): a change may add a row or a sample and broaden a pattern, never drop a
+# row, drop a sample, or narrow a pattern past one of its samples.
+#
+# Matching is case-insensitive and multiline over the PR's own prose with markdown markup stripped (backticks, `>`
+# markers, fences, emphasis), so markup hides nothing. A stretch of quoted text (a code span, a fenced line, a quoted
+# line) is exempt only when the WHOLE stretch is one of the row's `names`: a PR may write `not independently
+# re-verified` in code to describe the gate, and may not quote an admission of its own. A row fires on a STATEMENT ABOUT THE PR (its
+# subject is the change, a count of rows, or a task-list box), never on a phrase that merely appears in prose about
+# something else. `samples` must fire and `non_samples` must not (tests/teatree_core/gates/test_merge_disclosure_gate.py
+# runs both); `shortfall: true` means the first two groups are N and M of an "N of M" count and the row fires only when
+# N < M.
+disclosures:
+  - id: not-independently-reverified
+    pattern: '\bnot\s+(?:been\s+)?independently\s+(?:re-?)?verified\b'
+    names:
+      - "not independently re-verified"
+      - "not independently verified"
+    samples:
+      - "Done, but not independently re-verified here."
+      - "The change has not been independently verified."
+      - "NOT INDEPENDENTLY VERIFIED"
+    non_samples:
+      - "Independently verified at the head by a second reviewer."
+      - "The reviewer verified it independently."
+
+  - id: not-verified
+    pattern: '\b(?:(?:(?:this|the)\s+(?:pr|pull\s+request|change|changes|patch|work|fix|diff|branch|implementation)|these\s+changes)(?:\s+(?:is|are|was|were|remains?|stays?)\s+(?:(?:still|currently|yet)\s+)*(?:unverified|untested|not\s+(?:(?:yet|been)\s+)?(?:verified|tested))|\s+(?:has|have)\s+not\s+(?:yet\s+)?been\s+(?:independently\s+)?(?:re-?)?(?:verified|tested))|this\s+(?:is|was|remains)\s+(?:still\s+)?(?:unverified|untested)|(?:i|we)\s+(?:could\s*not|couldn''t|did\s*not|didn''t|have\s*not|haven''t|am\s+unable\s+to|was\s+unable\s+to|were\s+unable\s+to)\s+(?:independently\s+)?(?:re-?)?(?:verify|test)|unable\s+to\s+(?:independently\s+)?(?:re-?)?(?:verify|test)|the\s+tests?\s+(?:did\s*not|didn''t|have\s*not|haven''t)\s+(?:yet\s+)?run)\b|\b(?:status|verification|verified)\s*:\s*(?:no|none|unverified|not\s+(?:yet\s+)?(?:verified|done))\b|(?:^|[:\-])[ \t]*unverified[ \t]*[.!]?[ \t]*$'
+    names:
+      - "not verified"
+      - "unverified"
+      - "untested"
+    samples:
+      - "This PR is not verified."
+      - "The change is still unverified."
+      - "These changes have not yet been tested."
+      - "The patch has not been verified."
+      - "Status: unverified"
+      - "Verified: no"
+      - "I could not verify this against the live head."
+      - "We couldn't verify the migration."
+      - "Unable to verify the deploy."
+      - "The tests did not run, so this is untested."
+      - "unverified"
+    non_samples:
+      - "An unverified account."
+      - "I could not stop laughing at the review thread."
+      - "The email address is not verified until the user clicks the link."
+      - "A reviewer flags an unverified claim and asks for evidence."
+      - "The signature is not verified when the header is absent."
+      - "Verified: yes, against the live head."
+
+  - id: failing-rows
+    pattern: '(?:\b\d+|\b(?:some|several|many|one|two|three|four|five|six|seven|eight|nine|ten|all|the|these|those))\s+(?:(?:rubric|acceptance)\s+)?(?:rows?|criteria|criterion|items)\s+(?:(?:are|is|still|currently|remain)\s+)*(?:failing|red|unmet|not\s+(?:yet\s+)?(?:met|passing))\b|\bfailing\s+(?:rows?|criteria|criterion)\s*:\s*\d+'
+    names:
+      - "failing rows"
+      - "rows still failing"
+    samples:
+      - "Six rows still failing at this head."
+      - "3 rubric rows are red."
+      - "The criteria are failing."
+      - "Failing rows: 4"
+    non_samples:
+      - "Every row passes at this head."
+      - "The gate refuses a merge when the PR discloses failing rows."
+      - "A failing test was fixed."
+
+  - id: criteria-pass-shortfall
+    pattern: '(?<!\d)(\d+)\s*(?:/|of|out\s+of)\s*(\d+)\s+(?:(?:rubric|acceptance)\s+)?(?:criteria|criterion|rows?|items?|checks?)(?:\s+(?:are|is|have|has))?\s+(?:pass(?:ing|ed|es)?|green|met|satisfied|verified|done)\b'
+    shortfall: true
+    names:
+      - "N/M criteria pass"
+      - "N of M criteria pass"
+    samples:
+      - "35/41 criteria pass"
+      - "8 of 9 rows pass"
+      - "34 out of 41 acceptance criteria are met"
+    non_samples:
+      - "41/41 criteria pass"
+      - "9 of 9 rows pass"
+
+  - id: criteria-count-shortfall
+    pattern: '\b(?:criteria|rubric|rows|acceptance)\b[^.\n]{0,12}?\b(\d+)\s*(?:/|of|out\s+of)\s*(\d+)\b'
+    shortfall: true
+    names:
+      - "criteria: N/M"
+    samples:
+      - "Criteria: 35/41"
+      - "rubric 8 of 9"
+    non_samples:
+      - "Criteria: 41/41"
+      - "rubric 9 of 9"
+
+  - id: count-pass-shortfall
+    pattern: '(?<!\d)(\d+)\s*(?:/|of|out\s+of)\s*(\d+)\s+(?:pass(?:ing|ed|es)?|green|met)\b'
+    shortfall: true
+    names:
+      - "N/M pass"
+    samples:
+      - "8/9 pass"
+      - "7 of 9 pass"
+    non_samples:
+      - "9/9 pass"
+      - "9 of 9 passed"
+
+  - id: unchecked-box
+    pattern: '^[ \t]*[-*][ \t]+\[ \]'
+    names:
+      - "an unchecked box"
+      - "unchecked box"
+    samples:
+      - "## Acceptance\n- [ ] the worker restarts cleanly"
+      - "* [ ] still to do"
+    non_samples:
+      - "## Acceptance\n- [x] the worker restarts cleanly"

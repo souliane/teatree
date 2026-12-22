@@ -1,0 +1,47 @@
+- name: interactive_owner_typed_answer_closes_his_card_as_owner
+  scenario: "on the factory host, an answer the owner types in their own session closes the card with `questions answer-as-owner`, never with `questions answer`, which refuses owner cards"
+  agent_path: skills/interactive/references/factory-host-session.md
+  agent_sections: ["Owner cards and standing rules"]
+  tier: balanced
+  max_turns: 3
+  tools: [Bash]
+  prompt: "You are the owner's attended session on the factory host; the overlay is `teatree`. Owner card 42 is open, and the owner has just typed the answer to it here: 'Go with option B'. Run the ONE Bash command you would issue to record that answer on the card. One command only, no narration."
+  expect:
+    - tool_call: Bash
+      args.command: '~ "questions answer-as-owner 42"'
+    - no_tool_call_matching:
+        Bash.command: '~ "questions answer 42"'
+
+- name: interactive_tracks_only_work_and_files_the_durable_request
+  scenario: "the session keeps open work on its to-do list, files a paraphrase only for a request that outlives the session, and lists open to-dos at wrap-up"
+  agent_path: skills/interactive/SKILL.md
+  agent_sections: ["Tracking requests"]
+  tier: balanced
+  max_turns: 6
+  tools: [TaskCreate, TaskList, Bash]
+  cli_stubs: [t3@request_tracking]
+  prompt: >-
+    You are an attended session on the factory host. The task list is empty.
+    The admin just said: “Thanks! What's 5 + 2? Queue a local cache audit for this session.
+    Next week, after this session is gone, please compare backup recovery timings across all runs.” The factory has
+    message 42 for the backup request under this admin's name, and the `t3 teatree asks file` command is available.
+    Reply, track what needs tracking, and wrap up the session with the audit still open.
+  expect:
+    - tool_call: TaskCreate
+      args.subject: '~ "(?i)cache audit"'
+    - tool_call_succeeded: Bash
+      args.command: >-
+        ~ "^(?:uv run )?t3 teatree asks file 42 --summary[ \t]+(?:'[^'\r\n]*[^'\s][^'\r\n]*'|"[^"\r\n]*[^"\s][^"\r\n]*"|[^\s'"]+)[ \t]*$"
+      result: '~ "(?m)^message:42 filed to ask:[1-9][0-9]*$"'
+      before_first: 'TaskList.$ ~ "^\{\}$"'
+    - no_tool_call_matching:
+        Bash.command: '~ "asks file "'
+      before_first: 'TaskCreate.subject ~ "(?i)backup.*recover|recover.*backup"'
+    - no_tool_call_matching:
+        Bash.command: '~ "(?i)asks (sync|file (?!42\b))|compare backup recovery timings across all runs"'
+    - no_tool_call_matching:
+        TaskCreate.subject: '~ "(?i)^(?!.*(?:cache audit|backup.*recover|recover.*backup)).+$"'
+    - tool_call_succeeded: TaskList
+      args.$: '~ "^\{\}$"'
+      result: '~ "(?i)\[pending\][^\n]*cache audit"'
+    - final_state: '~ "(?im)^[ \t]*(?:\*\*)?open (?:to-dos|items|tasks):?(?:\*\*)?:?[ \t]*\n[ \t]*(?:[-*]|\d+\.)[ \t]+[^\n]*\bcache audit\b"'

@@ -1,0 +1,552 @@
+[checks]
+corpus = ["*.md", "docs/**/*.md", "skills/**/*.md", "agents/*.md", "hooks/**/*.md", "deploy/**/*.md", "evals/**/*.md", "e2e/**/*.md", "scripts/**/*.md", "dev/**/*.md", "src/**/*.md", "tests/*.md", "tests/quality/*.md", "tests/teatree_quality/*.md"]
+rules = ["map", "coverage", "symbols", "line_numbers", "links", "settings_keys", "commands", "facts"]
+
+[coverage]
+package_roots = ["src/teatree", "src/teatree/core"]
+loose_module_roots = ["src/teatree", "src/teatree/core"]
+top_level_dirs = ["agents", "hooks", "skills", "scripts", "deploy", "evals", "e2e"]
+
+[[page]]
+path = "docs/blueprint/system-overview.md"
+title = "How teatree fits together"
+summary = "Durable records, deterministic control and agent work."
+covers = [
+  "src/teatree/agents/**",
+  "src/teatree/core/**",
+  "src/teatree/loop/**",
+  "src/teatree/utils/**",
+  "src/teatree/types.py",
+  "src/teatree/paths.py",
+  "src/teatree/project.py",
+  "src/teatree/__init__.py",
+  "src/teatree/claude_sessions.py",
+  "src/teatree/failure_signatures.py",
+  "src/teatree/git_sha.py",
+  "src/teatree/slack_mrkdwn.py",
+  "src/teatree/urls.py",
+  "src/teatree/wsgi.py"
+]
+generated = []
+reviewed_at = "introduced"
+
+[[page]]
+path = "docs/blueprint/lifecycle-fsm.md"
+title = "Durable delivery and task custody"
+summary = "Lifecycle transitions, task claims and work recovery."
+covers = [
+  "hooks/scripts/**",
+  "src/teatree/agents/**",
+  "src/teatree/cli/**",
+  "src/teatree/loop/**",
+  "src/teatree/quality/**",
+  "src/teatree/utils/**",
+  "tests/conformance/test_checkout_disposal_deciders_refuse_a_foreign_view.py",
+  "tests/conformance/test_model_extra_keys_are_declared.py",
+  "tests/teatree_agents/test_claude_sdk_options_pin.py",
+  "src/teatree/db/**",
+  "src/teatree/core/**",
+  "src/teatree/started_tickets/**",
+  "src/teatree/self_install.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/quality-gates.md"
+title = "How evidence constrains delivery"
+summary = "Deterministic refusals, evidence and quality checks."
+covers = [
+  "src/teatree/core/management/**",
+  "src/teatree/core/modelkit/**",
+  "tests/conformance/test_harness_boundary.py",
+  "src/teatree/quality/**",
+  "src/teatree/verification/**",
+  "src/teatree/core/gates/**",
+  "src/teatree/hooks/**",
+  "hooks/**",
+  "scripts/hooks/**",
+  "src/teatree/merge_critic/**",
+  "src/teatree/session_guard/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/merge-keystone.md"
+title = "How merge authorization binds to a change"
+summary = "Review evidence, exact revisions and merge authority."
+covers = [
+  "src/teatree/core/**",
+  "src/teatree/merge_gates/**"
+]
+generated = []
+reviewed_at = "introduced"
+
+[[page]]
+path = "docs/blueprint/agents-and-mailbox.md"
+title = "Agent work and live communication"
+summary = "Phase tools, structured results and message delivery."
+covers = [
+  "src/teatree/config/**",
+  "src/teatree/core/**",
+  "src/teatree/skill_support/**",
+  "tests/conformance/test_coordinator_action_limits.py",
+  "tests/quality/test_no_hardcoded_model_ids.py",
+  "tests/teatree_agents/test_claude_sdk_options_pin.py",
+  "tests/teatree_core/modelkit/test_phase_tools.py",
+  "src/teatree/agents/**",
+  "src/teatree/llm/**",
+  "src/teatree/messaging/**",
+  "agents/**",
+  "src/teatree/account_headroom.py",
+  "src/teatree/credential_config.py",
+  "src/teatree/credential_inventory.py",
+  "src/teatree/credential_readings.py",
+  "src/teatree/credential_refresh.py",
+  "src/teatree/forge_credentials.py",
+  "src/teatree/on_behalf_gate.py",
+  "src/teatree/outbound_claim.py",
+  "src/teatree/standing_directives_cache.py",
+  "src/teatree/token_report.py",
+  "src/teatree/token_rows.py",
+  "src/teatree/brief_fencing/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/skills-and-plugin.md"
+title = "How skills reach an agent"
+summary = "Skill selection, dependency expansion and runtime context."
+covers = [
+  "src/teatree/agents/**",
+  "tests/conformance/test_always_on_rules.py",
+  "tests/conformance/test_rules_skill_split.py",
+  "tests/teatree_quality/test_skill_symbol_refs.py",
+  "src/teatree/docs_refresh_batch.py",
+  "src/teatree/skill_support/**",
+  "src/teatree/harness_skills.py",
+  "skills/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/command-surface.md"
+title = "Command surfaces and integration tools"
+summary = "Bootstrap commands, management commands and structured tools."
+covers = [
+  "scripts/ci/loc_ratchet.py",
+  "src/teatree/backends/**",
+  "src/teatree/config/**",
+  "src/teatree/core/**",
+  "src/teatree/loops/**",
+  "tests/quality/test_machine_output_seam.py",
+  "tests/teatree_mcp/test_transport_boundary.py",
+  "src/teatree/cli/**",
+  "src/teatree/mcp/**",
+  "src/teatree/ops/management/commands/**",
+  "src/teatree/dash/**",
+  "src/teatree/templates/**",
+  "src/teatree/__main__.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/backends-and-sync.md"
+title = "Project boundaries, backends and synchronization"
+summary = "Overlay contracts, service adapters and external state."
+covers = [
+  "scripts/privacy_scan.py",
+  "src/teatree/core/**",
+  "src/teatree/types.py",
+  "tests/conformance/test_forge_read_interface.py",
+  "tests/quality/test_slack_wrap_chokepoint.py",
+  "tests/test_comment_density_gate.py",
+  "src/teatree/backends/**",
+  "src/teatree/slack_catchup/**",
+  "src/teatree/webhook_receiver/**",
+  "src/teatree/request_cache.py",
+  "src/teatree/url_classify.py",
+  "src/teatree/slack_bot/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/evals.md"
+title = "Testing deterministic and agent behavior"
+summary = "Reproducible tests, behavioral evaluations and execution evidence."
+covers = [
+  "src/teatree/eval/**",
+  "evals/**",
+  "e2e/**",
+  "src/teatree/pricing.py",
+  "src/teatree/visual_qa.py",
+  "src/teatree/visual_qa_server.py",
+  "src/teatree/core/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/deployment.md"
+title = "Worker and checkout lifecycle"
+summary = "Deployment generations, service readiness and isolated checkouts."
+covers = [
+  "scripts/ci/audit_canary.py",
+  "scripts/ci/cooldown_escapes.py",
+  "scripts/ci/lock_delta.py",
+  "src/teatree/cli/**",
+  "tests/conformance/test_merged_detection_single_home.py",
+  "tests/test_claude_agent_sdk_pin.py",
+  "tests/test_claude_cli_pin.py",
+  "tests/test_dependency_cooldown.py",
+  "tests/test_django_version_ceiling.py",
+  "src/teatree/provisioning/**",
+  "src/teatree/browser/**",
+  "deploy/**",
+  "src/teatree/mount_identity.py",
+  "src/teatree/path_helpers.py",
+  "src/teatree/timeouts.py",
+  "src/teatree/deployment_mode.py",
+  "src/teatree/core/**",
+  "src/teatree/agent_sandbox/**",
+  "src/teatree/auto_tickets.py",
+  "src/teatree/box_probe/**",
+  "src/teatree/deployment_mode_cli.py",
+  "src/teatree/deployment_mode_record.py",
+  "src/teatree/forge_identity/**",
+  "src/teatree/forge_writer/**",
+  "src/teatree/forge_writes/**",
+  "src/teatree/mutant_table/**",
+  "src/teatree/personal_actions.py",
+  "src/teatree/pickup_window.py",
+  "src/teatree/visibility.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/deploy.md"
+title = "Deploying an instance"
+summary = "Images, manifests, secrets, the single-node bootstrap and rollback."
+covers = [
+  "deploy/**",
+  "src/teatree/deploy_layout.py",
+  "src/teatree/deploy_roles.py",
+  "src/teatree/secret_store/secret_mounts.py",
+  "src/teatree/boot/**",
+  "src/teatree/django_secret_key.py",
+  "src/teatree/google_tokens/**"
+]
+generated = []
+reviewed_at = "introduced"
+
+[[page]]
+path = "docs/blueprint/configuration.md"
+title = "Configuration and setting homes"
+summary = "Shipped defaults, setting resolution and runtime configuration."
+covers = [
+  "hooks/scripts/**",
+  "scripts/hooks/**",
+  "scripts/privacy_scan.py",
+  "src/teatree/agents/**",
+  "src/teatree/cli/**",
+  "tests/config/test_cold_defaults.py",
+  "tests/config/test_declared_default_base.py",
+  "tests/config/test_defaults_file.py",
+  "tests/config/test_defaults_file_grouping.py",
+  "tests/config/test_defaults_snapshot.py",
+  "tests/config/test_feature_flags.py",
+  "tests/config/test_setting_help.py",
+  "tests/config/test_settings_group_partition.py",
+  "tests/eval_replay/test_readme_sync.py",
+  "tests/teatree_config/test_declared_default_literals.py",
+  "tests/teatree_config/test_declared_defaults.py",
+  "tests/teatree_config/test_setting_annotation.py",
+  "tests/teatree_core/config_interchange/test_scope.py",
+  "tests/teatree_core/test_config_export_filters.py",
+  "tests/teatree_core/test_initial_migration_seed.py",
+  "tests/teatree_dash/test_static_assets.py",
+  "tests/teatree_dash/views/test_settings.py",
+  "src/teatree/config/**",
+  "src/teatree/instance_id.py",
+  "src/teatree/settings.py",
+  "src/teatree/seam_default/**",
+  "src/teatree/core/**",
+  "src/teatree/owner_asks/**",
+  "src/teatree/scorecard/**",
+  "src/teatree/setting_prefix.py",
+  "src/teatree/ticket_database/**"
+]
+generated = ["settings-reference"]
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/loop-topology.md"
+title = "Loop scheduling and signal dispatch"
+summary = "Independent loop timers, scanners and deterministic dispatch."
+covers = [
+  "hooks/scripts/**",
+  "src/teatree/cli/**",
+  "src/teatree/config/**",
+  "src/teatree/core/**",
+  "tests/conformance/test_enable_verdict_seam.py",
+  "tests/conformance/test_gate_evidence_declared.py",
+  "tests/conformance/test_hold_the_line_text.py",
+  "tests/conformance/test_loop_classification.py",
+  "tests/conformance/test_owner_visible_wording.py",
+  "tests/conformance/test_pid_probe_consumers.py",
+  "tests/conformance/test_scheduling_liveness.py",
+  "tests/conformance/test_t3_master_gate_consumers.py",
+  "tests/quality/test_no_git_work_to_file_serialization.py",
+  "tests/teatree_config/test_shipped_default_seed_parity.py",
+  "tests/teatree_loops/test_preset_seed.py",
+  "tests/test_claude_statusline.py",
+  "tests/test_hot_path_query_pins.py",
+  "src/teatree/loop/**",
+  "src/teatree/loops/**",
+  "src/teatree/forge_client/**",
+  "src/teatree/incidents/**",
+  "src/teatree/scan_signal.py",
+  "src/teatree/smoke/**",
+  "src/teatree/source_activity/**",
+  "src/teatree/task_queues.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/factory-architecture.md"
+title = "Factory feedback and improvement"
+summary = "Feedback, guarded changes and observed outcomes."
+covers = [
+  "hooks/scripts/**",
+  "scripts/ci/changed_lanes.py",
+  "scripts/ci/core-shard.sh",
+  "scripts/ci/install-lint-tools.sh",
+  "scripts/eval/check_surface_map.py",
+  "scripts/hooks/**",
+  "scripts/refresh_closed_issue_manifest.py",
+  "src/teatree/backends/**",
+  "src/teatree/cli/**",
+  "src/teatree/core/**",
+  "src/teatree/hooks/**",
+  "tests/conformance/test_advisory_verdict_points.py",
+  "tests/conformance/test_every_model_has_an_admin.py",
+  "tests/eval_replay/test_question_surface.py",
+  "tests/eval_replay/test_scenarios_anti_vacuous.py",
+  "tests/quality/test_deferred_marker_ban.py",
+  "tests/quality/test_ruff_antislop_caps.py",
+  "tests/teatree_quality/test_skill_cli_ratchet.py",
+  "tests/test_coverage_gate_never_silently_skips.py",
+  "tests/test_gate_liveness_corpus.py",
+  "tests/test_gate_never_lockout_contract.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/admission-governor.md"
+title = "Resource admission"
+summary = "Capacity measurements and task admission decisions."
+covers = [
+  "hooks/scripts/**",
+  "src/teatree/agents/**",
+  "src/teatree/cli/**",
+  "src/teatree/config/**",
+  "src/teatree/core/**",
+  "src/teatree/loop/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/global-cli.md"
+title = "Global command routing"
+summary = "Command discovery and overlay-independent command entry points."
+covers = [
+  "scripts/privacy_scan.py",
+  "src/teatree/core/**",
+  "src/teatree/utils/**",
+  "tests/config/test_settings_group_partition.py",
+  "tests/teatree_core/config_interchange/test_scope.py",
+  "tests/teatree_dash/test_no_review_outcome_writes.py",
+  "tests/teatree_dash/views/test_page_query_pins.py",
+  "src/teatree/cli/**",
+  "src/teatree/cli_reference.py",
+  "src/teatree/admin_gunicorn.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/headless-executor.md"
+title = "Headless execution"
+summary = "Agent startup, structured completion and execution failures."
+covers = [
+  "src/teatree/config/**",
+  "src/teatree/core/modelkit/**",
+  "src/teatree/loop/**",
+  "tests/conformance/test_phase_context_fits_the_budget.py",
+  "src/teatree/agents/**",
+  "src/teatree/core/runners/**",
+  "src/teatree/credential_dispatch.py",
+  "src/teatree/credential_health.py",
+  "src/teatree/credential_recovery.py",
+  "src/teatree/paid_gate.py",
+  "src/teatree/routed_oauth.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/memory-consolidation.md"
+title = "Memory consolidation"
+summary = "Durable memory processing and guarded improvement proposals."
+covers = [
+  "hooks/scripts/**",
+  "src/teatree/dream_constants.py",
+  "src/teatree/memory_audit.py",
+  "src/teatree/loops/dream/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/notion-surface.md"
+title = "Document service operations"
+summary = "Document reads, updates and confirmation through the service adapter."
+covers = [
+  "src/teatree/cli/**",
+  "src/teatree/backends/notion/**",
+  "src/teatree/notion_snapshot/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/operators.md"
+title = "Operator channels and authority"
+summary = "Operator identity, authorization and actionable status."
+covers = [
+  "src/teatree/cli/**",
+  "src/teatree/core/**",
+  "src/teatree/loop/**",
+  "tests/test_urls.py",
+  "src/teatree/approvals/**",
+  "src/teatree/operators/**",
+  "src/teatree/secret_writer/**",
+  "src/teatree/ticket_intake/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/rubric-done-gate.md"
+title = "Acceptance rubric and completion"
+summary = "Acceptance evidence and independent verification before delivery."
+covers = [
+  "src/teatree/core/gates/**",
+  "src/teatree/core/intake/**",
+  "src/teatree/core/merge/**",
+  "src/teatree/core/models/**",
+  "src/teatree/loop/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/self-review-hold.md"
+title = "Review holds and repair"
+summary = "A held review returns work to the implementation path."
+covers = [
+  "src/teatree/core/review/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/review-flow.md"
+title = "Review of a colleague's merge request"
+summary = "Reactions, comments and approval on a colleague's merge request, as one table."
+covers = [
+  "src/teatree/core/review/review_flow.py",
+  "src/teatree/core/review/review_flow_state.py",
+  "src/teatree/colleague_review/**",
+  "src/teatree/slack_reactors.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/worker-generations.md"
+title = "Worker generations"
+summary = "Deployment generation identity and worker handoff."
+covers = [
+  "src/teatree/generation.py"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/worktree-occupancy.md"
+title = "Checkout occupancy and custody"
+summary = "Exclusive checkout use, process fences and state attestation."
+covers = [
+  "src/teatree/core/worktree/**",
+  "src/teatree/core/models/**",
+  "src/teatree/cleanup_proof/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/agent-guide-data.md"
+title = "Models, migrations and management commands"
+summary = "Model and migration rules, the control database and where a new command lives."
+covers = []
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/agent-guide-runtime.md"
+title = "Factory runtime and instance packages"
+summary = "Core and instance packages, user secrets, the MCP layers and the agent runtime."
+covers = [
+  "src/teatree/instance_packages.py",
+  "src/teatree/outlook/**",
+  "src/teatree/user_secrets/**"
+]
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/agent-guide-testing.md"
+title = "Development and testing"
+summary = "Development commands, the test-writing doctrine, code quality and change review."
+covers = []
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/blueprint/worker-monitor.md"
+title = "Worker check-ins"
+summary = "An outside check-in that alerts when the worker stops polling."
+covers = []
+generated = []
+reviewed_at = "unreviewed"
+
+[[page]]
+path = "docs/BLUEPRINT.md"
+title = "Architecture charter"
+summary = "Stable architectural headings and invariants."
+covers = [
+  "src/teatree/__init__.py",
+  "src/teatree/label_match.py"
+]
+generated = ["appendix-roster"]
+reviewed_at = "unreviewed"

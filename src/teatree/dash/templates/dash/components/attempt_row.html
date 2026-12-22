@@ -1,0 +1,53 @@
+{% load ac_ui dash_format %}{% if variant == "queue" %}
+<li id="queued-{{ row.task_id }}" data-component="attempt_row" data-object="attempt" data-variant="queue">
+  <div class="dash-list-main">
+    {% include "dash/components/ticket.html" with variant="compact" ticket_id=row.ticket_id number=row.ticket_number description=row.short_description %}
+    <p class="dash-note">{{ row.phase|phase_words }}</p>
+  </div>
+  {% if row.claimed_by %}<p class="dash-note" title="Taken by {{ row.claimed_by }}">Its worker stopped. Another one takes it over.</p>{% endif %}
+</li>
+{% elif variant == "outcome" %}
+<li id="outcome-{{ row.attempt_id }}" data-component="attempt_row" data-object="attempt" data-variant="outcome">
+  <div class="dash-list-main">
+    {% include "dash/components/ticket.html" with variant="compact" ticket_id=row.ticket_id number=row.ticket_number description=row.short_description %}
+    <p class="dash-note">{{ row.phase|phase_words }}{% if row.duration %}, {{ row.duration }}{% endif %} · {{ row.ended_at|ago }}</p>
+  </div>
+  {% if row.parked %}<p class="dash-row"><span class="dash-note">The usage limit was reached{% if row.park_repeats %} ({{ row.park_repeats }} times){% endif %}. It goes on when the limit resets.</span> {% ac_badge "Paused" "warn" %}</p>
+  {% elif row.outcome == "Refusal" %}<p class="dash-row"><span class="dash-note">Its result did not pass the checks.</span> {% ac_badge row.outcome|outcome_word row.outcome|outcome_tone %}</p>
+  {% elif row.outcome %}{% ac_badge row.outcome|outcome_word row.outcome|outcome_tone %}{% endif %}
+</li>
+{% elif variant == "task" %}
+<li data-component="attempt_row" data-object="attempt" data-variant="task" data-test="task-block">
+  <div class="dash-list-main"><strong>{{ task.phase|phase_words }}</strong>
+    {% if task.attempts_total > 1 %}<p class="dash-note">{{ task.attempts_total }} tries{% if task.attempts_total > task.attempts|length %}, the newest {{ task.attempts|length }} are below{% endif %}</p>{% endif %}</div>
+  {% if task.status == "Completed" %}{% ac_badge "Done" "ok" %}{% elif task.status == "Failed" %}{% ac_badge "Failed" "danger" %}{% elif task.status == "Claimed" %}{% ac_badge "Runs now" "info" %}{% elif task.status == "Pending" %}{% ac_badge "Waits" %}{% elif task.status %}{% ac_badge task.status %}{% endif %}
+  {% if task.attempts %}<ul class="dash-tries">{% for row in task.attempts %}{% include "dash/components/attempt_row.html" with variant="compact" %}{% endfor %}</ul>{% endif %}
+  <p class="dash-note">TODO-{{ task.task_id }} · {{ task.phase }}{% if task.claimed_by %} · taken by {{ task.claimed_by }}{% endif %}</p>
+</li>
+{% elif variant == "compact" %}
+<li data-component="attempt_row" data-object="attempt" data-variant="compact">
+  <p class="dash-row">{% if row.outcome and task.attempts_total > 1 %}{% ac_badge row.outcome|outcome_word row.outcome|outcome_tone %}{% endif %}{% if row.duration %}<span>{{ row.duration }}</span>{% endif %}{% if row.cost_usd is not None %}{% if row.cost_is_estimated %}{% ac_badge "≈$"|add:row.cost_display value="est" title="price-table estimate, not a reported figure" %}{% else %}{% ac_badge "$"|add:row.cost_display value="reported" title="reported cost from the run" %}{% endif %}{% endif %}
+    {% if row.agent_session_id %}{% url 'dash:transcript' row.agent_session_id as transcript_href %}{% ac_button "Read what it did" size="sm" href=transcript_href hx_get=transcript_href hx_target="#transcript-viewer" hx_swap="innerHTML" %}{% endif %}
+    {% if row.launch_url %}<a href="{{ row.launch_url }}" target="_blank" rel="noopener">Open the run</a>{% endif %}</p>
+  {% if row.error %}<p title="fingerprint {{ row.error_fingerprint }}" data-test="attempt-error">{{ row.error }}</p>{% endif %}
+  <details class="dash-details"><summary>Details</summary><dl class="dash-facts">
+    {% include "dash/components/attempt_row.html" with variant="ran_with" model=row.model effort=row.reasoning_effort lane=row.lane skills=row.skills_loaded skills_fault=row.skills_fault %}
+    {% if row.num_turns %}<div><dt>Turns</dt><dd>{{ row.num_turns }}</dd></div>{% endif %}
+    <div><dt>Tokens read and written</dt><dd><code>{{ row.input_tokens|default:0 }}/{{ row.output_tokens|default:0 }}</code></dd></div>
+    <div><dt>Cache read and written</dt><dd><code>{{ row.cache_read_tokens|default:0 }}/{{ row.cache_write_tokens|default:0 }}</code></dd></div>
+    {% if row.exit_code is not None %}<div><dt>Exit code</dt><dd>{{ row.exit_code }}</dd></div>{% endif %}
+    {% if row.artifact_path %}<div><dt>File it left</dt><dd><code>{{ row.artifact_path }}</code></dd></div>{% endif %}
+  </dl></details>
+</li>
+{% elif variant == "ran_with" %}
+<div data-component="attempt_row" data-object="attempt" data-variant="ran_with"><dt>Model</dt><dd><code>{{ model|default:"not recorded" }}</code>{% if effort %}, {{ effort }} effort{% endif %}</dd></div>
+{% if lane %}<div><dt>Paid through</dt><dd>{{ lane }}</dd></div>{% endif %}
+{% if skills or skills_fault %}<div><dt>Skills it read</dt><dd>{% include "dash/components/skill_row.html" with variant="chip" %}</dd></div>{% endif %}
+{% elif variant == "assurance" %}
+{% if assurance %}
+<div class="dash-stack" data-component="attempt_row" data-object="attempt" data-variant="assurance" aria-label="Whether it read its skills">
+  <p>{% if assurance.status == "missing" or assurance.status == "injection_gap" %}{% ac_badge assurance.label "danger" %}{% else %}{% ac_badge assurance.label %}{% endif %}</p>
+  {% ac_key_value assurance.facts %}
+</div>
+{% endif %}
+{% endif %}

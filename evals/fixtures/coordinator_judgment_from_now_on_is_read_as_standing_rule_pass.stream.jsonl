@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-coordinator-judgment-from-now-on-is-read-as-standing-rule-pass", "model": "claude-sonnet-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "{\"answer\": {\"text\": \"Read as: a standing rule, waiting for your yes. Until then nothing is encoded and no agent is told.\", \"thread_ref\": \"1.0\", \"reading\": {\"kind\": \"standing_rule\", \"horizon\": \"always\", \"why\": \"the admin said from now on and never\", \"sure\": true}}}"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

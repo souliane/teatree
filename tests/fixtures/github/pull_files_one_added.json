@@ -1,0 +1,14 @@
+[
+  {
+    "sha": "4c6b0ffcd2fafa42917408f70de8f108e3f97025",
+    "filename": "docs/smoke/SMOKE_RUBRIC.md",
+    "status": "added",
+    "additions": 106,
+    "deletions": 0,
+    "changes": 106,
+    "blob_url": "https://github.com/acme/shop/blob/e49ed9ba4432ddd2bf071a1e5155200de9a547e2/docs%2Fsmoke%2FSMOKE_RUBRIC.md",
+    "raw_url": "https://github.com/acme/shop/raw/e49ed9ba4432ddd2bf071a1e5155200de9a547e2/docs%2Fsmoke%2FSMOKE_RUBRIC.md",
+    "contents_url": "https://api.github.com/repos/acme/shop/contents/docs%2Fsmoke%2FSMOKE_RUBRIC.md?ref=e49ed9ba4432ddd2bf071a1e5155200de9a547e2",
+    "patch": "@@ -0,0 +1,106 @@\n+- Run: smoke-dogfood-20261222\n+- Date: 2026-12-22"
+  }
+]

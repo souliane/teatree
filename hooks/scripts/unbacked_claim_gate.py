@@ -1,0 +1,63 @@
+"""Stop: evidence gate — a diagnosis or an alarm cites what was read.
+
+The completion-claim gate demands per-deliverable evidence for a DONE
+claim. This is the same principle one step earlier, at the DIAGNOSTIC claim: "CI
+failed because X" needs the log line, and a severity escalation needs the artefact
+that establishes it rather than a relayed symptom with the settling evidence
+still outstanding. Both recorded failures were fluent, well-formed, and never
+checked.
+
+Like the answer-first sibling it does NOT skip an attended turn: an invented
+diagnosis reported to a human is the failure being prevented, not a nag. The
+precision lives in the detector — a low citation bar, an honest-hedge escape for
+a diagnosis, and a label-shaped severity trigger scanned on fence-stripped text
+so a quoted log level never fires it.
+
+Never-lockout: ``stop_hook_active`` short-circuits the re-fire, the per-call
+``[gate-escape:unbacked_claim: <reason>]`` token in the turn text clears one stop, and any
+internal error allows the stop — a Stop hook must never crash turn-end.
+"""
+
+import json
+import sys
+
+from hooks.scripts.gate_escape import escape_allows
+from hooks.scripts.managed_repo import teatree_src_on_path
+from hooks.scripts.question_gates import last_assistant_turn
+
+# Alias the bare and ``hooks.scripts.`` names, so a helper patched in a test is the one the router runs.
+sys.modules.setdefault("unbacked_claim_gate", sys.modules[__name__])
+sys.modules.setdefault("hooks.scripts.unbacked_claim_gate", sys.modules[__name__])
+
+
+def handle_unbacked_claim_gate(data: dict) -> bool | None:
+    """Block a Stop whose final turn asserts a cause or an alarm with nothing cited.
+
+    Returns ``True`` (emitting a ``decision: block``) only when the detector fires
+    on the final assistant turn. Otherwise returns ``None`` so the session may end
+    normally. Fail-safe-to-silent on any error.
+    """
+    try:
+        with teatree_src_on_path():
+            return _run(data)
+    except Exception:  # noqa: BLE001 — Stop hook must be crash-proof
+        return None
+
+
+def _run(data: dict) -> bool | None:
+    from teatree.hooks import unbacked_claim_scanner
+    from teatree.hooks.gate_escape import strip_escape
+
+    if data.get("stop_hook_active"):
+        return None
+    turn = last_assistant_turn(data.get("transcript_path", ""))
+    if turn is None:
+        return None
+    text = turn[0]
+    verdict = unbacked_claim_scanner.find_unbacked_claim(strip_escape(text))
+    if verdict is None:
+        return None
+    if escape_allows(data, "unbacked_claim", turn_text=text):
+        return None
+    json.dump({"decision": "block", "reason": unbacked_claim_scanner.format_block_message(verdict)}, sys.stdout)
+    return True

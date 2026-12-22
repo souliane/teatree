@@ -1,0 +1,126 @@
+site_name: teatree
+site_description: Software work with AI agents across several repositories, checked step by step.
+site_url: https://souliane.github.io/teatree/
+repo_url: https://github.com/souliane/teatree
+repo_name: souliane/teatree
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  logo: logo.jpg
+  favicon: logo.jpg
+  features:
+    - content.code.annotate
+    - content.code.copy
+    - content.tabs.link
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+
+nav:
+  - What it is: index.md
+  - How it works: blueprint/system-overview.md
+  - Install: install.md
+  - The dashboard: dashboard.md
+  - How to change it: contributing.md
+  - Security: security.md
+  - Reference:
+      - "Blueprint: the architecture and its rules": BLUEPRINT.md
+      - Running an instance:
+          - Deploying an instance: deploy.md
+          - The Claude Code plugin: plugins.md
+          - Configuration and setting homes: blueprint/configuration.md
+          - Settings without a shipped value: setting-decisions.md
+          - Operator channels and authority: blueprint/operators.md
+          - Worker monitor: blueprint/worker-monitor.md
+          - Local stacks on a product checkout: local-stacks.md
+      - From ticket to merge:
+          - Ticket intake: intake-asks-before-it-starts.md
+          - Durable delivery and task custody: blueprint/lifecycle-fsm.md
+          - The review loop: review-loop.md
+          - Review of a colleague's merge request: blueprint/review-flow.md
+          - Review holds and repair: blueprint/self-review-hold.md
+          - Acceptance rubric and completion: blueprint/rubric-done-gate.md
+          - How evidence constrains delivery: blueprint/quality-gates.md
+          - How merge authorization binds to a change: blueprint/merge-keystone.md
+          - All the gates: gates.md
+      - Agents and skills:
+          - Agent work and live communication: blueprint/agents-and-mailbox.md
+          - Headless execution: blueprint/headless-executor.md
+          - How skills reach an agent: blueprint/skills-and-plugin.md
+          - Skills and loops: skills-and-loops.md
+          - Memory consolidation: blueprint/memory-consolidation.md
+          - Factory feedback and improvement: blueprint/factory-architecture.md
+      - Inside the worker:
+          - Loop scheduling and signal dispatch: blueprint/loop-topology.md
+          - Resource admission: blueprint/admission-governor.md
+          - Worker and checkout lifecycle: blueprint/deployment.md
+          - Worker generations: blueprint/worker-generations.md
+          - Checkout occupancy and custody: blueprint/worktree-occupancy.md
+      - Interfaces:
+          - Command surfaces and integration tools: blueprint/command-surface.md
+          - Global command routing: blueprint/global-cli.md
+          - Project boundaries, backends and synchronization: blueprint/backends-and-sync.md
+          - Document service operations: blueprint/notion-surface.md
+      - Working on teatree:
+          - Development and testing: blueprint/agent-guide-testing.md
+          - Models and commands: blueprint/agent-guide-data.md
+          - Runtime and skills: blueprint/agent-guide-runtime.md
+          - Module health: module-health.md
+          - Testing deterministic and agent behavior: blueprint/evals.md
+          - Testing skill evals: testing-skill-evals.md
+          - Eval dashboard: evals/index.md
+          - Weekly eval results: evals/weekly.md
+      - Generated from the code:
+          - Command line: generated/cli-reference.md
+          - Example command output: generated/cli/representative-output.md
+          - Management commands: generated/management-commands.md
+          - Command front doors: generated/command-front-doors.md
+          - Settings: generated/settings-reference.md
+          - Built-in tools: generated/mcp-tools.md
+          - Hooks and gates: generated/hook-gates.md
+          - Agent roster: generated/agent-roster.md
+          - Loop roster: generated/loop-roster.md
+          - Lifecycle states: generated/lifecycle-states.md
+          - Ticket lifecycle: generated/diagrams/ticket-lifecycle.md
+          - Pull request lifecycle: generated/diagrams/pull-request-lifecycle.md
+          - Worktree lifecycle: generated/diagrams/worktree-lifecycle.md
+          - Package map: generated/package-map.md
+          - Dependency graph: dependency-graph.md
+          - Anti-pattern catalog: generated/antipattern-catalog.md

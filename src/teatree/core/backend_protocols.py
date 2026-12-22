@@ -1,0 +1,692 @@
+"""Concern-based backend protocols.
+
+Each protocol defines a capability that teatree needs from external services.
+Overlays declare which implementation to load via ``OverlayConfig`` fields
+(``code_host``, ``messaging_backend``); ``backends.loader`` resolves the choice.
+
+A single class can satisfy multiple protocols when the platform provides
+multiple concerns (e.g. GitLab provides code hosting and CI in one client).
+"""
+
+import datetime as dt
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import NotRequired, Protocol, TypedDict, runtime_checkable
+
+from teatree.core.evidence.forge_content import PrCarriers, PrContentSnapshot
+from teatree.core.modelkit.finding_anchor import finding_anchor
+from teatree.core.modelkit.forge_issue_state import IssueClose, IssueCloseReason, IssueOpenState, IssueReopenState
+from teatree.core.modelkit.forge_merge_state import MergeConflictState, PrMergeState
+from teatree.core.modelkit.forge_readability import (
+    CHANGED_PATHS_UNAVAILABLE,
+    HEAD_SHA_UNREADABLE,
+    ROLLUP_QUERY_FAILED,
+    changed_paths_unavailable,
+    rollup_query_failed,
+)
+from teatree.core.modelkit.review_state import ReviewState
+from teatree.core.pr_message import PrMessage
+from teatree.types import RawAPIDict
+
+# Re-exported for the backends: ``teatree.backends`` may reach ``teatree.core``
+# but NOT ``teatree.core.modelkit`` (tach), and the forge-readability sentinels are
+# defined below ``core.models`` because ``ReviewVerdict`` needs them too. This is the
+# same door ``ReviewState`` comes through.
+__all__ = [
+    "CHANGED_PATHS_UNAVAILABLE",
+    "HEAD_SHA_UNREADABLE",
+    "ROLLUP_QUERY_FAILED",
+    "IssueClose",
+    "IssueCloseReason",
+    "IssueOpenState",
+    "IssueReopenState",
+    "MergeConflictState",
+    "PrMergeState",
+    "ReviewState",
+    "changed_paths_unavailable",
+    "rollup_query_failed",
+]
+
+
+class BackendResolutionError(Exception):
+    """No code-host backend resolves for a repo's actual origin host.
+
+    Raised by the per-repo host resolver when a repo lives on a forge whose credentials
+    the active overlay has not configured (e.g. a GitLab-hosted repo with no GitLab
+    token). Raised BEFORE the PR-creation attempt, so a mismatched forge selection is
+    named instead of surfacing as the raw forge CLI error ("Could not resolve to a
+    Repository").
+    """
+
+
+DELETED_MESSAGE_ERROR_CODES = frozenset({"thread_not_found", "message_not_found"})
+CHANNEL_NOT_FOUND = "channel_not_found"
+#: The reader is not let into the channel, so reading it again finds nothing until someone lets it in.
+CLOSED_CHANNEL_ERROR_CODES = frozenset({CHANNEL_NOT_FOUND, "not_in_channel"})
+
+
+class MessagingReadRefusedError(RuntimeError):
+    def __init__(self, method: str, subject: str, error_code: str) -> None:
+        super().__init__(f"Messaging read refused {method} on {subject}: {error_code}")
+        self.error_code = error_code
+
+    @property
+    def proves_deletion(self) -> bool:
+        return self.error_code in DELETED_MESSAGE_ERROR_CODES
+
+    @property
+    def refused_for_good(self) -> bool:
+        return self.proves_deletion or self.error_code in CLOSED_CHANNEL_ERROR_CODES
+
+    def proves_gone(self, channel: str) -> bool:
+        """Deleted, or a direct-message channel Slack no longer has."""
+        return self.proves_deletion or (channel.startswith("D") and self.error_code == CHANNEL_NOT_FOUND)
+
+
+class ApprovalState(TypedDict):
+    """Backend-resolved approval snapshot for a single PR/MR.
+
+    ``approvals_left`` is the remaining count of required approvals — 0 when the
+    forge-side approval threshold is satisfied. ``approved_by`` is the list of
+    approver usernames in approval order. ``unresolved_resolvable`` counts open
+    discussion threads whose ``resolvable`` flag is true (i.e. would block a
+    merge under the upstream's "must resolve" policy) — distinct from system
+    note threads or non-resolvable comments. ``eligible_approvers`` names who the forge
+    lists as able to approve: ``group <path>`` for a group, a login for a person.
+    """
+
+    approvals_left: int
+    approved_by: list[str]
+    unresolved_resolvable: int
+    count: NotRequired[int]
+    required: NotRequired[int]
+    eligible_approvers: NotRequired[list[str]]
+    #: Whether a reviewer's change request stands (GitHub's review decision); absent when it was not read.
+    changes_requested: NotRequired[bool]
+
+
+def approval_granted(state: ApprovalState) -> bool:
+    """No approval is left and somebody approved: an MR with no approval rule and no approver is not approved."""
+    return state["approvals_left"] <= 0 and (bool(state["approved_by"]) or state.get("count", 0) > 0)
+
+
+def approval_withdrawn(state: ApprovalState) -> bool:
+    """A real read says unapproved; the fail-closed snapshot a failed read returns carries no ``count``."""
+    return "count" in state and not approval_granted(state)
+
+
+class PrOpenState(StrEnum):
+    """Whether a pull/merge request is genuinely still open on the forge.
+
+    Used by ``CodeHostBackend.get_pr_open_state`` so the orphan-task sweep
+    (``ReviewerPrsScanner._orphaned_task_signals``) can confirm a reviewing
+    task's PR is really MERGED/CLOSED before reaping it — absence from a
+    reviewer-assignment scan is NOT proof the PR closed. ``UNKNOWN``
+    is the fail-open value: any auth error, network failure, unparsable URL,
+    or unrecognised payload maps here, and the sweep never reaps on UNKNOWN.
+    """
+
+    OPEN = "open"
+    MERGED = "merged"
+    CLOSED = "closed"
+    UNKNOWN = "unknown"
+
+
+class DraftState(StrEnum):
+    """Whether a pull/merge request is in DRAFT state on the forge.
+
+    Three-valued because ``bool`` cannot express "the forge did not answer",
+    and a draft probe that launders a read failure into ``not a draft`` silently
+    disarms the user's own hold mechanism: marking one MR of a batch Draft is how
+    a review-request broadcast is held back, so an unanswerable probe reading as
+    NOT_DRAFT fires the very broadcast the Draft flag exists to stop.
+
+    ``UNKNOWN`` is the fail-CLOSED value — an absent forge CLI, an auth or
+    network error, an unparsable URL, or an unrecognised payload all map here,
+    and every consumer refuses the harmful direction (no broadcast, no merge, no
+    nag) rather than proceeding on data it does not have.
+    """
+
+    DRAFT = "draft"
+    NOT_DRAFT = "not_draft"
+    UNKNOWN = "unknown"
+
+
+class ApprovalReadState(StrEnum):
+    """Whether a pull/merge request has been approved, per the forge.
+
+    The three-valued sibling of :class:`DraftState`, over the same payload
+    :class:`ApprovalState` carries: that TypedDict is the snapshot a successful
+    read returns, this is the verdict a caller acts on — including the case
+    where there was no successful read.
+
+    ``UNKNOWN`` is the fail-CLOSED value. A ``bool`` collapses "the forge says
+    nobody approved it" into the same answer as "the forge did not answer", and
+    the benign-looking one is NOT_APPROVED — which is exactly the value that
+    licenses re-pinging a group about a merge request review already finished
+    on. Every consumer refuses the harmful direction on UNKNOWN.
+    """
+
+    APPROVED = "approved"
+    NOT_APPROVED = "not_approved"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class PrReviewComment:
+    """One line-anchored comment of a submitted review."""
+
+    path: str
+    line: int
+    body: str
+
+    @property
+    def where(self) -> str:
+        return finding_anchor(self.path, self.line) or "the merge request"
+
+
+@dataclass(frozen=True, slots=True)
+class PrReview:
+    """One review to submit at *commit_sha*; the forge client places *marker* on the last body it posts."""
+
+    commit_sha: str
+    body: str
+    comments: tuple[PrReviewComment, ...]
+    marker: str
+
+
+class PartialReviewPublishError(RuntimeError):
+    """A review post that failed after *landed* of its *total* posts were already visible on the forge."""
+
+    def __init__(self, *, landed: int, total: int) -> None:
+        super().__init__(f"{landed} of {total} review posts landed before the forge refused the next one")
+        self.landed = landed
+        self.total = total
+
+
+@dataclass(frozen=True, slots=True)
+class PullRequestSpec:
+    """Fields needed to open a pull/merge request on a CodeHostBackend."""
+
+    repo: str  # the local checkout the branch is pushed from
+    branch: str
+    title: str
+    description: str
+    target_branch: str = ""
+    labels: list[str] = field(default_factory=list)
+    assignee: str = ""
+    reviewers: list[str] = field(default_factory=list)
+    draft: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ForgeMergeResult:
+    """Raw outcome of a backend bound-squash-merge — core does the classification.
+
+    The backend performs the I/O and returns the unclassified
+    ``(returncode, stdout, stderr)`` plus the ``merged_sha`` it parsed from a
+    successful response. Core's :mod:`teatree.core.merge.execution` runs the
+    transient / head-moved / policy-refusal classification on these fields and
+    raises the typed errors with the exact f-strings — keeping byte-for-byte
+    error parity while the transport lives in the backend.
+    """
+
+    returncode: int
+    stdout: str
+    stderr: str
+    merged_sha: str = ""
+    joined_merge_train: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PullRequestHead:
+    """The commit a pull request's branch is at, in the repository that serves its files."""
+
+    repo: str
+    sha: str
+
+
+@dataclass(frozen=True, slots=True)
+class UploadVerification:
+    """One uploaded artifact's existence check + the reference to embed.
+
+    ``ok`` is True only when the backend confirmed, with its own
+    credentials, that the upload exists and carries the expected media bytes
+    — not merely that the upload POST returned 201. This is an *existence*
+    guard ("the upload succeeded and is the right media kind"), NOT a render
+    guarantee: an unclaimed upload returns 200 via the token API yet 404s in
+    a browser, so the token fetch alone can never prove the embed renders.
+
+    ``embed_url`` is the **relative** reference GitLab returns for the upload
+    (``/uploads/<secret>/<file>``). Embedding that relative form is what makes
+    render correctness happen: GitLab's reference scanner recognises a
+    relative ``/uploads/<secret>/...`` in the saved note markdown, *claims*
+    the upload, and serves it — its rendered DOM ``<img>``/``<video>`` then
+    resolves. The absolute ``https://<host>/-/project/<id>/uploads/...`` form
+    is NOT recognised by the scanner, so the upload is never claimed and every
+    browser route 404s (the regression this supersedes). ``detail``
+    carries the failure reason (HTTP status, wrong magic bytes) when ``ok`` is
+    False so the command can name the broken artifact.
+    """
+
+    ok: bool
+    embed_url: str
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PipelineRead:
+    """What one CI read found in the latest pipeline, or why it could not read one.
+
+    Empty ``findings`` is a verdict ("nothing failed") only when ``unreadable_reason`` is blank.
+    """
+
+    findings: tuple[str, ...] = ()
+    unreadable_reason: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return not self.unreadable_reason
+
+
+@dataclass(frozen=True, slots=True)
+class IssueResolutionSpec:
+    repo: str
+    title: str
+    body: str
+    labels: tuple[str, ...]
+    merge_request_iid: int | None
+    thread_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ForgeAccount:
+    """The account a code host signs in as, with the address its commits carry; blank where it shows none."""
+
+    login: str
+    name: str
+    commit_address: str
+
+
+@runtime_checkable
+class RelatedRequestReader(Protocol):
+    def list_issue_related_prs(self, *, issue_url: str) -> list[RawAPIDict]: ...
+
+
+# ast-grep-ignore: ac-django-no-complexity-suppressions
+@runtime_checkable  # noqa: PLR0904 — method count IS the code-host capability surface, mirrored by the concrete backends.
+class CodeHostBackend(Protocol):
+    """Canonical code-host interface for pull requests and issues."""
+
+    @property
+    def forge(self) -> str: ...  # pragma: no branch
+
+    def create_pr(self, spec: PullRequestSpec) -> RawAPIDict: ...  # pragma: no branch
+
+    def current_user(self) -> str: ...  # pragma: no branch
+
+    def signed_in_account(self) -> ForgeAccount: ...  # pragma: no branch
+
+    def is_assignable(self, *, repo: str, login: str) -> bool: ...  # pragma: no branch
+
+    def list_my_prs(
+        self,
+        *,
+        author: str,
+        updated_after: str | None = None,
+        enrich: bool = True,
+    ) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_my_merged_prs(
+        self,
+        *,
+        author: str,
+        updated_after: str | None = None,
+    ) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_review_requested_prs(
+        self,
+        *,
+        reviewer: str,
+        updated_after: str | None = None,
+    ) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_prs(
+        self,
+        *,
+        repo: str,
+        state: str = "",
+        author: str = "",
+    ) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_merged_prs_since(self, *, repo: str, since: str) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_unshipped_branches(self, *, repo: str, prefix: str) -> list[str]: ...  # pragma: no branch
+
+    def get_pr_diff(self, *, repo: str, pr_iid: int) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def get_pr_file_diffs(self, *, repo: str, pr_iid: int) -> Mapping[str, str | None]:  # pragma: no branch
+        """Each changed file's diff by old and new path, ``None`` where the forge withheld it; a failed read raises."""
+        ...
+
+    def list_pr_commits(self, *, repo: str, pr_iid: int) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def get_repo(self, *, repo: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def may_write_repository(self, *, repo: str, login: str) -> bool: ...  # pragma: no branch
+
+    def get_review_state(self, *, pr_url: str, reviewer: str) -> ReviewState: ...  # pragma: no branch
+
+    def get_pr_open_state(self, *, pr_url: str) -> PrOpenState: ...  # pragma: no branch
+
+    def get_pr_review_request_logins(self, *, pr_url: str, by_hand: bool = False) -> tuple[str, ...] | None:
+        """Requested reviewers and assignees; None means the forge read is unknown.
+
+        A forge that drops a reviewer from the request once they review names them by their review: with *by_hand*,
+        only one a person wrote, not one the factory posted under their name.
+        """
+        ...
+
+    def fetch_open_pr_url_for_branch(self, *, repo: str, branch: str) -> str | None: ...  # pragma: no branch
+
+    def fetch_settled_pr_url_for_branch(self, *, repo: str, branch: str) -> str | None: ...  # pragma: no branch
+
+    def get_pr_author(self, *, pr_url: str) -> str: ...  # pragma: no branch
+
+    def post_pr_comment(self, *, repo: str, pr_iid: int, body: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def update_pr_comment(
+        self,
+        *,
+        repo: str,
+        pr_iid: int,
+        comment_id: int,
+        body: str,
+    ) -> RawAPIDict: ...  # pragma: no branch
+
+    def list_pr_comments(self, *, repo: str, pr_iid: int) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_pr_review_activity(self, *, repo: str, pr_iid: int) -> list[RawAPIDict]:
+        """Fresh notes (including thread replies) and approval entries; a failed read raises."""
+        ...
+
+    def get_pr_engaged_reviewers(self, *, repo: str, pr_iid: int) -> list[str]: ...  # pragma: no branch
+
+    def find_pr_review(self, *, repo: str, pr_iid: int, marker: str) -> bool:  # pragma: no branch
+        """Whether a submitted review (or its summary note) on the PR already carries *marker*."""
+        ...
+
+    def submit_pr_review(self, *, repo: str, pr_iid: int, review: PrReview) -> RawAPIDict:  # pragma: no branch
+        """Publish *review* as submitted, never a pending draft; ``{"error": ...}`` for a refusal the forge names.
+
+        An unanchorable line raises before anything posts; a failure after a post landed raises
+        :class:`PartialReviewPublishError`.
+        """
+        ...
+
+    def list_review_threads(self, *, repo: str, pr_iid: int) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def resolve_review_thread(self, *, repo: str, pr_iid: int, thread_id: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def list_pr_discussions(self, *, repo: str, pr_iid: int) -> list[RawAPIDict]:  # pragma: no branch
+        """Thread-structured, author-carrying discussion read.
+
+        Distinct from :meth:`list_pr_comments` (a flat note list): each element
+        is a thread whose notes carry authorship, so a caller can select "opened
+        by X with no reply from anyone else" — the stale-bot-thread predicate —
+        without dropping to a forge-specific client. Backends with no
+        resolvable-thread merge block return ``[]``.
+        """
+        ...
+
+    def upload_file(  # pragma: no branch
+        self, *, repo: str, filepath: str, head: PullRequestHead | None = None
+    ) -> RawAPIDict:
+        """Where *filepath* is shown from in a comment on *repo*, or an ``error``.
+
+        A forge that takes uploads stores it with *repo*; one that takes none finds it among the files of *head*.
+        """
+        ...
+
+    def verify_upload(self, *, repo: str, upload: RawAPIDict) -> UploadVerification: ...  # pragma: no branch
+
+    def repo_for_issue_url(self, issue_url: str) -> str: ...  # pragma: no branch
+
+    def get_issue(self, issue_url: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def post_issue_comment(self, *, issue_url: str, body: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def list_issue_comments(self, *, issue_url: str) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def update_issue_comment(
+        self,
+        *,
+        issue_url: str,
+        comment_id: int,
+        body: str,
+    ) -> RawAPIDict: ...  # pragma: no branch
+
+    def delete_issue_comment(
+        self,
+        *,
+        issue_url: str,
+        comment_id: int,
+    ) -> RawAPIDict: ...  # pragma: no branch
+
+    def list_assigned_issues(
+        self,
+        *,
+        assignee: str,
+        repo_slugs: tuple[str, ...] = (),
+    ) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_my_assigned_issues(self) -> list[RawAPIDict]:
+        """Every open issue assigned to the account this host's token signs in as, in any project."""
+        ...  # pragma: no branch
+
+    def list_authored_issues(
+        self,
+        *,
+        author: str,
+        repo_slugs: tuple[str, ...] = (),
+    ) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_labeled_issues(
+        self,
+        *,
+        label: str,
+        repo_slugs: tuple[str, ...] = (),
+    ) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def create_issue(
+        self,
+        *,
+        repo: str,
+        title: str,
+        body: str,
+        labels: list[str] | None = None,
+    ) -> RawAPIDict: ...  # pragma: no branch
+
+    def create_issue_resolving_threads(self, spec: "IssueResolutionSpec") -> RawAPIDict: ...  # pragma: no branch
+
+    def create_sub_issue(
+        self,
+        *,
+        parent_url: str,
+        title: str,
+        body: str,
+        labels: list[str] | None = None,
+        child_type: str = "Task",
+    ) -> RawAPIDict: ...  # pragma: no branch
+
+    def search_open_issues(self, *, repo: str, query: str) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def list_repo_open_issues(self, *, repo: str) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def close_issue(
+        self, *, issue_url: str, reason: IssueCloseReason, comment: str = ""
+    ) -> RawAPIDict: ...  # pragma: no branch
+
+    def update_issue(self, *, issue_url: str, body: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def edit_issue_labels(self, *, issue_url: str, add: tuple[str, ...], remove: tuple[str, ...]) -> RawAPIDict: ...
+
+    def get_mr_approvals(self, *, repo: str, pr_iid: int) -> ApprovalState: ...  # pragma: no branch
+
+    # §17.4.3 merge-RPC surface — raw I/O; ``teatree.core.merge.execution``
+    # keeps every verdict/transient/head-moved classification and error
+    # f-string so the keystone path stays byte-for-byte identical across
+    # forges.
+
+    def fetch_live_head_sha(self, *, slug: str, pr_id: int) -> str: ...  # pragma: no branch
+
+    def fetch_pr_merge_state(self, *, slug: str, pr_id: int) -> PrMergeState: ...  # pragma: no branch
+
+    def fetch_pr_content_snapshot(self, *, slug: str, pr_id: int) -> PrContentSnapshot: ...  # pragma: no branch
+
+    def fetch_pr_carriers(self, *, slug: str, pr_id: int) -> PrCarriers: ...  # pragma: no branch
+
+    def fetch_pr_draft_state(self, *, slug: str, pr_id: int) -> DraftState: ...  # pragma: no branch
+
+    def fetch_pr_author(self, *, slug: str, pr_id: int) -> str: ...  # pragma: no branch
+
+    def fetch_pr_ownership_facts(self, *, slug: str, pr_id: int) -> RawAPIDict: ...  # pragma: no branch
+
+    def fetch_pr_last_push(self, *, slug: str, pr_id: int) -> dt.datetime | None: ...  # pragma: no branch
+
+    def fetch_pr_same_repo(self, *, slug: str, pr_id: int) -> bool | None: ...  # pragma: no branch
+
+    def fetch_required_checks_rollup(self, *, slug: str, pr_id: int) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def fetch_pr_changed_paths(self, *, slug: str, pr_id: int) -> list[str]: ...  # pragma: no branch
+
+    def fetch_pr_message(self, *, slug: str, pr_id: int) -> PrMessage | None: ...  # pragma: no branch
+
+    def merge_pr_squash_bound(
+        self,
+        *,
+        slug: str,
+        pr_id: int,
+        expected_head_oid: str,
+        message: PrMessage,
+        squash: bool = True,
+    ) -> ForgeMergeResult: ...  # pragma: no branch
+
+
+@runtime_checkable
+class PrTextWriter(Protocol):
+    """A code host that can rewrite a pull request's title and body, addressed by the PR or MR web URL."""
+
+    def update_pr_title(self, *, pr_url: str, title: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def update_pr_body(self, *, pr_url: str, body: str) -> RawAPIDict: ...  # pragma: no branch
+
+
+@runtime_checkable
+class ChannelSharingReader(Protocol):
+    """A messaging backend that can tell a channel only its own workspace holds from one shared outside it."""
+
+    def is_internal_channel(self, channel: str) -> bool: ...  # pragma: no branch
+
+
+class MessageReader(Protocol):
+    """Reads one Slack message or the replies in its thread."""
+
+    def fetch_message(self, *, channel: str, ts: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def fetch_thread_replies(self, *, channel: str, thread_ts: str) -> list[RawAPIDict]: ...  # pragma: no branch
+
+
+@runtime_checkable
+class CIService(Protocol):
+    """Interact with CI/CD pipelines — cancel, fetch logs/tests, trigger."""
+
+    def cancel_pipelines(self, *, project: str, ref: str) -> list[int]: ...  # pragma: no branch
+
+    def fetch_pipeline_errors(self, *, project: str, ref: str) -> PipelineRead: ...  # pragma: no branch
+
+    def fetch_failed_tests(self, *, project: str, ref: str) -> PipelineRead: ...  # pragma: no branch
+
+    def trigger_pipeline(
+        self,
+        *,
+        project: str,
+        ref: str,
+        variables: dict[str, str] | None = None,
+    ) -> RawAPIDict: ...  # pragma: no branch
+
+    def quality_check(self, *, project: str, ref: str) -> RawAPIDict: ...  # pragma: no branch
+
+
+@runtime_checkable
+class MessagingBackend(MessageReader, Protocol):
+    """Messaging — mentions, DMs, posts, reactions, user lookup.
+
+    The single Protocol covers both inbound (fetch_mentions, fetch_reactions) and
+    outbound (post_message, post_reply, react) concerns plus user-id
+    resolution for routing.
+    """
+
+    def fetch_mentions(self, *, since: str = "") -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def fetch_reactions(self, *, since: str = "") -> list[RawAPIDict]: ...  # pragma: no branch
+
+    def fetch_channel_history(self, *, channel: str, limit: int = 50) -> list[RawAPIDict]: ...  # pragma: no branch
+
+    # The honest peer of ``fetch_channel_history``: same read, but a channel the
+    # backend may not read RAISES instead of returning ``[]``. Poll loops keep the
+    # swallowing form (one unreadable channel must not break a scan over many);
+    # interactive single-channel callers use this one, because "quiet" and "the bot
+    # was never invited" are opposite facts an empty list cannot tell apart.
+    def fetch_channel_history_or_refuse(  # pragma: no branch
+        self,
+        *,
+        channel: str,
+        limit: int = 50,
+    ) -> list[RawAPIDict]: ...
+
+    def post_message(  # pragma: no branch
+        self,
+        *,
+        channel: str,
+        text: str,
+        thread_ts: str = "",
+        blocks: list[RawAPIDict] | None = None,
+    ) -> RawAPIDict: ...
+
+    def post_reply(self, *, channel: str, ts: str, text: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def update_message(  # pragma: no branch
+        self, *, channel: str, ts: str, text: str, blocks: list[RawAPIDict]
+    ) -> RawAPIDict: ...
+
+    def open_dm(self, user_id: str) -> str: ...  # pragma: no branch
+
+    def get_permalink(self, *, channel: str, ts: str) -> str: ...  # pragma: no branch
+
+    def react(self, *, channel: str, ts: str, emoji: str) -> RawAPIDict: ...  # pragma: no branch
+
+    def post_routed(  # pragma: no branch
+        self,
+        *,
+        channel: str,
+        text: str,
+        thread_ts: str = "",
+        as_bot: bool = False,
+        blocks: list[RawAPIDict] | None = None,
+    ) -> RawAPIDict: ...
+
+    def react_routed(  # pragma: no branch
+        self, *, channel: str, ts: str, emoji: str, as_bot: bool = False
+    ) -> RawAPIDict: ...
+
+    def resolve_user_id(self, handle: str) -> str: ...  # pragma: no branch
+
+    def resolve_unique_active_user_id(self, handle: str) -> str: ...  # pragma: no branch
+
+    def is_human_user(self, user_id: str) -> bool: ...  # pragma: no branch
+
+    def resolve_usergroup_id(self, handle: str) -> str: ...  # pragma: no branch
+
+    def auth_test(self) -> RawAPIDict: ...  # pragma: no branch

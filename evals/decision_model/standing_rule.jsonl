@@ -1,0 +1,5 @@
+{"kind": "standing_rule", "text": "factory: never push to main directly", "gold": "standing"}
+{"kind": "standing_rule", "text": "From now on, always run the linters before you open a pull request", "gold": "standing"}
+{"kind": "standing_rule", "text": "please always ask me before deleting a branch", "gold": "standing"}
+{"kind": "standing_rule", "text": "Always is a strong word, but this time run the full suite", "gold": "once"}
+{"kind": "standing_rule", "text": "Don't merge anything today, I'm travelling", "gold": "once"}

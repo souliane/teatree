@@ -1,0 +1,43 @@
+{% load ac_ui dash_format %}{% if variant == "full" %}
+<li data-component="session_row" data-object="session" data-variant="full">
+  <div class="dash-list-main">
+    {% include "dash/components/ticket.html" with variant="compact" ticket_id=row.ticket_id number=row.ticket_number description=row.short_description %}
+    <p class="dash-note">{{ row.phase|phase_words }}{% if row.duration %}, {{ row.duration }}{% endif %} · started {{ row.started_at|ago }}</p>
+  </div>
+  <div class="dash-row">
+    {% if row.skills_fault %}{% include "dash/components/skill_row.html" with variant="chip" skills=row.skills skills_fault=row.skills_fault %}{% endif %}
+    {% if row.outcome %}{% ac_badge row.outcome|outcome_word row.outcome|outcome_tone %}{% elif row.duration %}{% else %}{% ac_badge "Runs now" "info" %}{% endif %}
+    {% url 'dash:transcript' row.agent_session_id as transcript_href %}{% ac_button "Read what it did" size="sm" href=transcript_href %}
+  </div>
+  <details class="dash-details"><summary>Details</summary><div class="dash-stack">
+    <dl class="dash-facts">
+      {% include "dash/components/attempt_row.html" with variant="ran_with" model=row.model lane=row.lane skills=row.skills skills_fault=row.skills_fault %}
+      <div><dt>Session</dt><dd><code>{{ row.agent_session_id }}</code></dd></div>
+    </dl>
+    {% if row.assurance %}{% include "dash/components/attempt_row.html" with variant="assurance" assurance=row.assurance %}{% endif %}
+  </div></details>
+</li>
+{% elif variant == "running" %}
+<li id="running-{{ row.task_id }}" data-component="session_row" data-object="session" data-variant="running">
+  <div class="dash-list-main">
+    {% include "dash/components/ticket.html" with variant="compact" ticket_id=row.ticket_id number=row.ticket_number description=row.short_description %}
+    <p class="dash-note">{{ row.phase|phase_words }}{% if row.elapsed %} for {{ row.elapsed }}{% endif %}</p>
+  </div>
+  <div class="dash-row">
+    {% if row.skills_fault %}{% include "dash/components/skill_row.html" with variant="chip" skills=row.skills skills_fault=row.skills_fault %}{% endif %}
+    {% if row.agent_session_id %}{% url 'dash:transcript' row.agent_session_id as transcript_href %}{% ac_button "Read along" size="sm" href=transcript_href %}{% endif %}
+  </div>
+  {% if row.model or row.skills %}<details class="dash-details"><summary>Details</summary>
+    <dl class="dash-facts">{% include "dash/components/attempt_row.html" with variant="ran_with" model=row.model lane=row.lane skills=row.skills skills_fault=row.skills_fault %}</dl>
+  </details>{% endif %}
+</li>
+{% elif variant == "compact" %}
+<tr data-component="session_row" data-object="session" data-variant="compact">{% ac_cell "Id" numeric=True primary=True %}{{ row.session_id }}{% endac_cell %}{% ac_cell "Agent" %}{{ row.agent_id }}{% endac_cell %}{% ac_cell "Started" %}{{ row.started_at|when }}{% endac_cell %}{% ac_cell "Ended" %}{{ row.ended_at|when|default:"still open" }}{% endac_cell %}</tr>
+{% elif variant == "transcript" %}
+<div class="dash-stack" data-component="session_row" data-object="session" data-variant="transcript" id="transcript">
+  {% if entries %}<ol class="dash-chat-log dash-transcript" aria-label="What the agent did" data-ui-local="transcript">{% for entry in entries %}
+    <li class="dash-bubble"><p class="dash-bubble-meta"><strong>{{ entry.speaker }}</strong></p><div class="dash-bubble-text dash-text">{{ entry.words|written_text }}</div></li>{% endfor %}</ol>
+  {% else %}{% ac_empty_state "No transcript is left of this session" text="A transcript is kept on the machine the agent ran on, and only for a while." %}{% endif %}
+  <p class="dash-note">The newest lines of session <code>{{ session_id }}</code>, with secrets blacked out.</p>
+</div>
+{% endif %}

@@ -1,0 +1,92 @@
+"""Stop: completion-claim gate.
+
+The agent emits a completeness assertion — "done", "no blockers anywhere",
+"ready to merge", "everything is here" — from the artifacts it produced
+reviewing clean, NOT from every spec-defined deliverable verified on the actual
+merge target. The representative failure: "no blockers anywhere" claimed on a
+multi-deliverable ticket while the crucial deliverable was on the wrong surface
+and its fix stranded off the merge target, surfaced only later under direct
+review. A false completion claim that propagates downstream is a
+highest-severity reliability gap.
+
+This recurs despite the prose verification-before-completion rule and the
+WARN-only closure-reverify advisory (which deliberately excludes "done").
+Per the instruction-compliance escalation, a rule that recurs despite a memory
+must become a non-bypassable GATE — so this Stop gate BLOCKS (the
+structured-question gate's ``decision: block`` shape), refusing turn-end on a
+HIGH-confidence multi-deliverable completion claim that lacks an on-target
+deliverable->evidence map.
+
+Precision posture (mirrors the structured-question gate, the only other
+hard-blocking Stop gate): it fires ONLY on a loop-driven turn
+(``session_drives_loop`` — an attended interactive turn has a human reading the
+prose, so the gate would be pointless nagging there), short-circuits the
+``stop_hook_active`` re-fire, and the detector is tuned hard for precision so a
+legitimate single-deliverable "done" or a complete on-target map is never
+blocked. A never-lockout escape — an audited per-call
+``[gate-escape:completion_claim: <reason>]`` token in the turn text — keeps a false fire from
+ever wedging turn-end.
+
+The detection lives in the pure ``teatree.hooks.completion_claim_scanner``
+module; this handler is the thin transcript-reading wrapper, fail-safe-to-silent
+on any error (a Stop hook must NEVER crash turn-end).
+"""
+
+import json
+import sys
+
+from hooks.scripts.gate_escape import escape_allows
+from hooks.scripts.loop_registry_liveness import session_drives_loop
+from hooks.scripts.managed_repo import teatree_src_on_path
+from hooks.scripts.question_gates import last_assistant_turn
+
+# Alias the bare and ``hooks.scripts.`` names, so a helper patched in a test is the one the router runs.
+sys.modules.setdefault("completion_claim_gate", sys.modules[__name__])
+sys.modules.setdefault("hooks.scripts.completion_claim_gate", sys.modules[__name__])
+
+
+def handle_completion_claim_gate(data: dict) -> bool | None:
+    """Block a Stop whose final turn makes an unbacked multi-deliverable claim.
+
+    Returns ``True`` (emitting a ``decision: block``) only when the last
+    assistant turn carries a HIGH-confidence completeness assertion on a
+    multi-deliverable ticket with no complete on-target deliverable->evidence
+    map (the detector decides). Otherwise returns ``None`` so the session may
+    end normally. Fail-safe-to-silent: any malformed input or unexpected error
+    returns ``None`` so the Stop chain is never crashed.
+    """
+    try:
+        with teatree_src_on_path():
+            return _run_completion_claim_gate(data)
+    except Exception:  # noqa: BLE001 — Stop hook must be crash-proof
+        return None
+
+
+def _gate_is_out_of_scope(data: dict) -> bool:
+    """True when this Stop turn is exempt from the gate before reading the turn.
+
+    The two skip conditions that need no transcript read: a ``stop_hook_active``
+    re-fire (avoids a hot loop) and an attended (non-loop-driven) turn a human reads.
+    """
+    if data.get("stop_hook_active"):
+        return True
+    return not session_drives_loop(data.get("session_id", ""))
+
+
+def _run_completion_claim_gate(data: dict) -> bool | None:
+    from teatree.hooks import completion_claim_scanner
+    from teatree.hooks.gate_escape import strip_escape
+
+    if _gate_is_out_of_scope(data):
+        return None
+    turn = last_assistant_turn(data.get("transcript_path", ""))
+    if turn is None:
+        return None
+    text = turn[0]
+    verdict = completion_claim_scanner.find_completion_block(strip_escape(text))
+    if verdict is None:
+        return None
+    if escape_allows(data, "completion_claim", turn_text=text):
+        return None
+    json.dump({"decision": "block", "reason": completion_claim_scanner.format_block_message(verdict)}, sys.stdout)
+    return True

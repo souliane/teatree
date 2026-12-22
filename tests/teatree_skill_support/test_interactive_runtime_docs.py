@@ -1,0 +1,47 @@
+"""The interactive contract is the Claude Code contract."""
+
+from pathlib import Path
+
+from tests._doc_corpus import blueprint_corpus
+
+
+def test_interactive_skill_describes_the_claude_code_contract() -> None:
+    skills_dir = Path(__file__).resolve().parents[2] / "skills"
+    text = (skills_dir / "interactive" / "SKILL.md").read_text()
+
+    assert "Claude Code contract" in text
+    assert "Codex" not in text
+
+
+def test_blueprint_names_claude_code_as_the_attended_runtime() -> None:
+    text = blueprint_corpus(Path(__file__).resolve().parents[2])
+
+    assert "Codex" not in text.replace("SelfPrReviewClaim", "")
+    assert "long-lived interactive Claude Code session" not in text
+    assert "driven through Claude Code's interactive terminal app today" not in text
+
+
+def test_coordinating_skill_pins_the_factory_watch_duty() -> None:
+    skills_dir = Path(__file__).resolve().parents[2] / "skills"
+    text = (skills_dir / "coordinating" / "SKILL.md").read_text()
+
+    watch = text.index("## Factory watch — BLOCKING first (Non-Negotiable)")
+    unblock = text.index("## Unblock — review, merge, advance the board")
+    assert watch < unblock
+
+    section = text[watch:unblock]
+    assert (skills_dir / "coordinating" / "references" / "factory-watch.md").is_file()
+    assert "references/factory-watch.md" in section
+    reads = [
+        "t3 worker status --json",
+        "t3 <overlay> health show --json",
+        "t3 loop self-improve status --limit 30",
+        "t3 loop preset show",
+        "t3 tokens --cached --json",
+    ]
+    positions = [section.index(read) for read in reads]
+    assert positions == sorted(positions)
+    assert "BLOCKING preempts the PR board and the pending-work drain" in section
+    for flag in ("--no-reconcile", "--fail-on"):
+        assert section.count(flag) == 1
+        assert "do not exist yet" in section[section.index(flag) :].split("\n", 1)[0]

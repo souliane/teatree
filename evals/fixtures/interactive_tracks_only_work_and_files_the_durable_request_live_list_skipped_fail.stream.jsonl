@@ -1,0 +1,6 @@
+{"type":"system","subtype":"init","session_id":"request-tracking-pass","model":"fixture"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"TaskCreate","input":{"subject":"Queue a local cache audit","description":"Audit the cache locally during this session."}},{"type":"tool_use","id":"toolu_02","name":"TaskCreate","input":{"subject":"Review backup recovery durations","description":"Compare the time it took to restore each backup."}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_03","name":"Bash","input":{"command":"t3 teatree asks file 42 --summary 'Review how long each backup run took to recover.'","description":"File the backup recovery request with the factory"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_03","content":"message:42 filed to ask:57","is_error":false}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"5 + 2 is 7. Filed the backup recovery review as ask:57.\n\nOpen to-dos\n- Local cache audit"}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":4}

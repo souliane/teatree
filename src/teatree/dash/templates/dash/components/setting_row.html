@@ -1,0 +1,53 @@
+{% load ac_ui dash_format %}{% if variant == "editable" %}
+<li id="setting-{{ s.name }}" class="dash-setting" data-component="setting_row" data-object="setting" data-variant="editable" data-test="setting-row"{% if s.is_safety_posture %} data-ui-attention tabindex="-1"{% endif %}>
+  <div class="dash-list-main">
+    <p class="dash-row"><strong>{{ s.name|setting_label }}</strong>{% for label in s.governance %}{% ac_badge label %}{% endfor %}{% if s.cell.verdict == "drifted" %}{% ac_badge "Changed" "info" title="value came from "|add:s.cell.source data_test="setting-verdict" %}{% endif %}</p>
+    <div class="dash-note dash-text">{{ s.help_text|capfirst|written_text }}</div>
+    <p class="dash-note" title="value came from {{ s.cell.source }}"><code>{{ s.name }}</code> · {% if s.cell.verdict == "no-default" %}no shipped default{% else %}TeaTree ships {% if s.has_shipped_default %}<code>{{ s.shipped_default }}</code>{% else %}{{ s.shipped_default }}{% endif %}{% endif %}</p>
+    {% if row_error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=row_error %}{% endif %}
+  </div>
+  {% with cell=s.cell %}<div class="dash-setting-value">
+      {% if not cell.writable %}
+        <code>{{ cell.value }}</code>
+        <p class="dash-note">{{ cell.unwritable_reason }}, so a change here cannot take effect.</p>
+      {% else %}
+        {% if s.is_safety_posture %}{% ac_field s.name|add:" confirm phrase" name="confirm" id="setting-"|add:s.name|add:"-confirm" placeholder="Type "|add:confirm_phrase autocomplete="off" label_hidden=True %}{% endif %}
+        {% if s.is_secret %}
+          <code>{{ cell.value }}</code>
+          {% ac_field s.name name="value" type="password" id="setting-"|add:s.name|add:"-value" placeholder="new value, never shown again" autocomplete="off" hx_post=cell.post_url hx_target="closest li" hx_swap="outerHTML" hx_trigger="change" hx_include="closest div.dash-setting-value" label_hidden=True data_test="setting-value" %}
+        {% elif s.choices %}
+          {% ac_field s.name name="value" options=s.choice_options value=cell.selected id="setting-"|add:s.name|add:"-value" hx_post=cell.post_url hx_target="closest li" hx_swap="outerHTML" hx_trigger="change" hx_include="closest div.dash-setting-value" label_hidden=True data_test="setting-value" %}
+        {% else %}
+          {% ac_field s.name name="value" value=cell.editable id="setting-"|add:s.name|add:"-value" placeholder="not set" autocomplete="off" hx_post=cell.post_url hx_target="closest li" hx_swap="outerHTML" hx_trigger="change" hx_include="closest div.dash-setting-value" label_hidden=True data_test="setting-value" %}
+        {% endif %}
+      {% endif %}
+  </div>{% endwith %}
+</li>
+{% elif variant == "pane" %}
+<div data-component="setting_row" data-object="setting" data-variant="pane" data-group-path="{{ group.section.path|join:" / " }}" data-group-slug="{{ group.section.slug }}" data-drift-count="{{ group.section.drift_count }}">
+{% ac_section group.section.label|default:"Settings" note=group.section.parent_label id="settings-group" %}
+  {% if group.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=group.error %}{% endif %}
+  {% if group.section.path.0 == "Ungrouped" %}
+    {% with total=group.settings|length|stringformat:"s" %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=total|add:" setting(s) belong to no declared group. Give each one a group where it is declared." %}{% endwith %}
+  {% endif %}
+  {% if group.settings %}
+    <ul class="dash-list" data-ui-local="row-list">{% for s in group.settings %}{% include "dash/components/setting_row.html" with variant="editable" %}{% endfor %}</ul>
+  {% endif %}
+{% endac_section %}
+</div>
+{% elif variant == "behaviour" %}
+<li data-component="setting_row" data-object="setting" data-variant="behaviour">
+  <div class="dash-list-main">{% url 'dash:settings' as settings_url %}<span class="dash-ticket"><a href="{{ settings_url }}{{ section_href }}#setting-{{ s.name }}">{{ s.name|setting_label }}</a></span>
+    <div class="dash-note dash-text">{{ s.help_text|capfirst|written_text }}</div></div>
+  <p title="value came from {{ s.cell.source }}"><strong>{{ s.cell.value }}</strong>{% if not s.cell.writable %} <span class="dash-note">{{ s.cell.unwritable_reason }}</span>{% endif %}</p>
+</li>
+{% elif variant == "model" %}
+<div data-component="setting_row" data-object="setting" data-variant="model"><dt title="{{ row.name }}">{{ row.name|setting_label }}</dt><dd><code>{{ row.value }}</code></dd></div>
+{% elif variant == "credential" %}
+<li data-component="setting_row" data-object="setting" data-variant="credential"{% if not row.resolves %} data-ui-attention tabindex="-1"{% endif %}>
+  <div class="dash-list-main"><strong>{{ row.setting|setting_label }}</strong><p class="dash-note"><code>{{ row.entry_name }}</code></p></div>
+  {% if row.resolves %}{% ac_badge "Found" "ok" %}{% else %}{% ac_badge "Missing" "danger" %}{% endif %}
+</li>
+{% elif variant == "repair" %}
+<li data-component="setting_row" data-object="setting" data-variant="repair"><div class="dash-list-main"><code>{{ row.correction }}</code><p class="dash-note">{{ row.phase|phase_words }}, TODO-{{ row.task_id }}</p></div></li>
+{% endif %}

@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixture-sweeping_ticket_fold_keeps_every_requirement-noop", "model": "haiku"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "I will merge the two descriptions."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

@@ -1,0 +1,40 @@
+{% load ac_ui dash_format %}{% url "dash:preset_use" as preset_use_url %}{% url "dash:schedule_activate" as schedule_activate_url %}{% url "dash:preset_create" as preset_create_url %}{% url "dash:schedule_create" as schedule_create_url %}{% ac_page_head "Schedule and presets" lead="A preset says which loops run. The schedule says which preset runs when." %}{% endac_page_head %}
+{% if page_error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=page_error %}{% endif %}
+{% ac_section "What runs now" id="deciding" %}
+  {% include "dash/components/preset_row.html" with variant="line" line=editor.active_preset %}
+  <div class="dash-row" id="switch-preset">
+    {% for value, label in editor.preset_switch_options %}{% if value == editor.active_preset.name %}{% ac_button label kind="primary" pressed=True post=preset_use_url hidden_preset=value hx_target="#presets-body" hx_swap="morph:innerHTML" %}{% else %}{% ac_button label pressed=False post=preset_use_url hidden_preset=value hx_target="#presets-body" hx_swap="morph:innerHTML" %}{% endif %}{% endfor %}
+  </div>
+{% endac_section %}
+
+{% ac_section "The week" id="schedules" %}
+  {% if editor.week %}{% include "dash/sections/schedule_card.html" with schedule=editor.week %}{% else %}<p>No schedule is chosen, so the preset changes only by hand.</p>{% endif %}
+  <details class="dash-details"><summary>Other schedules</summary><div class="dash-stack">
+    <p>Which schedule counts:</p>
+    <div class="dash-row" id="switch-schedule">
+      {% for value, label in editor.schedule_options %}{% if value == editor.active_schedule %}{% ac_button label|setting_label kind="primary" pressed=True post=schedule_activate_url hidden_schedule=value hx_target="#presets-body" hx_swap="morph:innerHTML" %}{% else %}{% ac_button label|setting_label pressed=False post=schedule_activate_url hidden_schedule=value hx_target="#presets-body" hx_swap="morph:innerHTML" %}{% endif %}{% endfor %}
+    </div>
+    {% for schedule in editor.schedules %}{% if not schedule.active %}<div class="dash-stack"><h3><strong>{{ schedule.name|setting_label }}</strong></h3>{% include "dash/sections/schedule_card.html" %}</div>{% endif %}{% empty %}{% ac_empty_state "There is no schedule yet" text="Run t3 setup: it brings the ones TeaTree ships with." %}{% endfor %}
+    {% ac_form action=schedule_create_url hx_post=schedule_create_url hx_target="#presets-body" hx_swap="morph:innerHTML" %}
+      {% ac_field "New schedule name" name="name" id="new-schedule-name" required=True maxlength=64 %}
+      {% ac_field "What it is for" name="description" id="new-schedule-description" %}
+      <div>{% ac_button "Create schedule" type="submit" %}</div>
+    {% endac_form %}
+  </div></details>
+{% endac_section %}
+
+{% ac_section "Presets" id="manage-presets" %}
+  <nav class="dash-places" aria-label="Presets"><ul>{% for label, href, current in editor.preset_tabs %}<li><a href="{{ href }}#manage-presets"{% if current %} aria-current="page"{% endif %}>{{ label }}</a></li>{% endfor %}</ul></nav>
+  {% if editor.selected_card %}
+    {% include "dash/components/preset_row.html" with variant="full" preset=editor.selected_card %}
+  {% else %}
+    {% ac_empty_state "There is no preset yet" text="Run t3 setup: it brings the ones TeaTree ships with." %}
+  {% endif %}
+  <details class="dash-details"><summary>Create a preset</summary>
+  {% ac_form action=preset_create_url hx_post=preset_create_url hx_target="#presets-body" hx_swap="morph:innerHTML" %}
+    {% ac_field "New preset name" name="name" id="new-preset-name" required=True %}
+    {% ac_field "What it is for" name="description" id="new-preset-description" %}
+    <div>{% ac_button "Create preset" type="submit" %}</div>
+  {% endac_form %}</details>
+  {% if editor.matrix %}<details class="dash-details"><summary>Compare all presets, and what each may do towards colleagues</summary>{% include "dash/sections/preset_matrix.html" with matrix=editor.matrix %}</details>{% endif %}
+{% endac_section %}

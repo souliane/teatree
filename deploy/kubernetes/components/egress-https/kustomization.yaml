@@ -1,0 +1,8 @@
+# The way out to the internet on 443 for the roles that talk to forges, chat, sign-in providers and the model API.
+# An instance that opens fewer hosts leaves this component out and writes its own policy; NetworkPolicies only add,
+# so nothing in the base opens 443.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - networkpolicy.yaml

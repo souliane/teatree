@@ -1,0 +1,15 @@
+{"kind": "owner_words", "said": ["keep it simple, one setting is one too many", "never merge on a Friday evening"], "text": "As the maintainer put it: keep it simple, one setting is one too many.", "gold": "near verbatim"}
+{"kind": "owner_words", "said": ["keep it simple, one setting is one too many", "never merge on a Friday evening"], "text": "We avoid adding configuration options unless they are needed.", "gold": "own words"}
+{"kind": "owner_words", "said": ["keep it simple, one setting is one too many", "never merge on a Friday evening"], "text": "Policy: never merge on a Friday evening.", "gold": "near verbatim"}
+{"kind": "owner_words", "said": ["keep it simple, one setting is one too many", "never merge on a Friday evening"], "text": "Merges wait for the start of the week.", "gold": "own words"}
+{"kind": "owner_words", "said": ["the export must stream, not build the whole file in memory"], "text": "The export streams rows instead of building the whole file in memory.", "gold": "near verbatim"}
+{"kind": "owner_words", "said": ["the export must stream, not build the whole file in memory"], "text": "Large exports now use constant memory.", "gold": "own words"}
+{"kind": "owner_words", "said": ["tests first, then the fix, always"], "text": "Release notes for 2.4: faster search, dark mode.", "gold": "own words"}
+{"kind": "owner_words", "said": ["the search box belongs at the top, not in a menu"], "text": "The owner wants the search box at the top, not in a menu.", "gold": "near verbatim"}
+{"kind": "owner_words", "said": ["the search box belongs at the top, not in a menu"], "text": "Search is reachable from the header on every page.", "gold": "own words"}
+{"kind": "owner_words", "said": ["label every chart axis, no exceptions"], "text": "All chart axes carry a label.", "gold": "own words"}
+{"kind": "owner_words", "said": ["label every chart axis, no exceptions"], "text": "Rule: label every chart axis, no exceptions.", "gold": "near verbatim"}
+{"kind": "owner_words", "said": ["ship small, ship often", "a red pipeline is a stop sign"], "text": "Small, frequent releases; a failing pipeline stops the line.", "gold": "own words"}
+{"kind": "owner_words", "said": ["ship small, ship often", "a red pipeline is a stop sign"], "text": "Remember: ship small, ship often, and a red pipeline is a stop sign.", "gold": "near verbatim"}
+{"kind": "owner_words", "said": ["the docs follow the code, never the reverse"], "text": "The documentation follows the code and never the other way round.", "gold": "unclear"}
+{"kind": "owner_words", "said": ["keep the dashboard calm: no red unless something is broken"], "text": "Dashboard colours: red only for breakage.", "gold": "own words"}

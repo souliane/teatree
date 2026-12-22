@@ -1,0 +1,29 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Sign in with GitHub{% endblock %}
+{% block content %}
+{% ac_page_head "Sign in with GitHub" lead="Connect GitHub once, and people sign in here with their GitHub account." %}{% endac_page_head %}
+{% for message in messages %}{% if message.level_tag == "error" %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=message %}{% else %}{% include "dash/components/finding_row.html" with variant="notice" tone="ok" text=message %}{% endif %}{% endfor %}
+{% if set_up.connected_at %}
+{% ac_section "Connected" id="github-connected" %}
+  <p>People an admin invited sign in with GitHub at <a href="{{ set_up.connected_at }}{% url 'login' %}">{{ set_up.connected_at }}{% url 'login' %}</a>.</p>
+{% endac_section %}
+{% endif %}
+{% ac_section set_up.connected_at|yesno:"Connect again,Connect" id="github-connect" %}
+  {% if set_up.problem %}
+    {% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=set_up.problem %}
+  {% else %}
+    <p>GitHub shows you the app it makes for this instance. Confirm it there and you come back here: there is nothing to copy.</p>
+    <ul class="dash-plain-list">
+      <li>The app only says who signs in. It asks for no permission, on no repository.</li>
+      <li>It belongs to your account, is not public, and its webhooks are off.</li>
+      <li>GitHub sends people back to <code>{{ set_up.origin }}</code>. Only their browser goes there, so a private address works.</li>
+    </ul>
+    {% if set_up.connected_at %}<p>A new app replaces the one in use. Delete the old one on GitHub afterwards.</p>{% endif %}
+    <form method="post" action="{{ set_up.action }}">
+      <input type="hidden" name="manifest" value="{{ set_up.manifest }}">
+      {% ac_button "Connect GitHub" kind="primary" type="submit" %}
+    </form>
+  {% endif %}
+{% endac_section %}
+{% endblock %}

@@ -1,0 +1,15 @@
+{"kind": "event_intent", "text": "The site is down and everyone gets 502s, please look now", "gold": "escalation"}
+{"kind": "event_intent", "text": "Please add a dark mode toggle to the settings page", "gold": "task"}
+{"kind": "event_intent", "text": "What version of Postgres runs in production?", "gold": "question"}
+{"kind": "event_intent", "text": "Thanks, that looks great!", "gold": "noise"}
+{"kind": "event_intent", "text": "CI has been red on main for two hours and nothing merges", "gold": "escalation"}
+{"kind": "event_intent", "text": "Could you write the changelog for 2.4?", "gold": "task"}
+{"kind": "event_intent", "text": "Is the export endpoint paginated?", "gold": "question"}
+{"kind": "event_intent", "text": "FYI I'm off on Friday", "gold": "noise"}
+{"kind": "event_intent", "text": "Why did the nightly job take 3 hours yesterday?", "gold": "question"}
+{"kind": "event_intent", "text": "Login is broken again since this morning's release, nobody can sign in", "gold": "escalation"}
+{"kind": "event_intent", "text": "Ship it once the review passes", "gold": "task"}
+{"kind": "event_intent", "text": "lol", "gold": "noise"}
+{"kind": "event_intent", "text": "Can you check whether the backup ran, and rerun it if it did not?", "gold": "task"}
+{"kind": "event_intent", "text": "Good morning", "gold": "noise"}
+{"kind": "event_intent", "text": "The build box disk is at 98%, builds will start failing within the hour", "gold": "escalation"}

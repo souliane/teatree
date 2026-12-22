@@ -1,0 +1,453 @@
+# Per-file deferred (function-scoped) intra-package import pegs -- the ratchet ledger.
+# A function-scoped `from teatree.core... / teatree.loop... import` hides an intra-package edge from
+# tach's acyclic guard. Each key is a repo-relative source file; the value is the exact number of
+# such deferred imports it may carry. Over-peg blocks (name the file); under-peg banks (lower the
+# entry); a file not listed pegs at 0. Two disjoint PRs never collide: git unions independent keys;
+# same-file contention surfaces as a textual conflict. The [intra_core] sum is the tach-invisible
+# core-cycle floor; [intra_loop] the loop floor. Lower an entry as its edge becomes a declared tach
+# sub-node edge; never raise one without the edge being genuinely load-bearing (rationale in the commit).
+
+[intra_core]
+"src/teatree/core/notify_targets.py" = 4
+# 1: the unreachable-channel signal defers `core.models.known_issue`: notify loads this before the app registry.
+"src/teatree/core/owner_dm/configured_channel.py" = 1
+# 1: the metadata hooks defer `core.review.mr_metadata`: the overlay loads before the review package's models.
+"src/teatree/core/overlays/metadata.py" = 1
+# 1: the review hooks defer `core.models.OperatorIdentity`: the overlay loads before the app registry.
+"src/teatree/core/overlays/review.py" = 1
+# 3: the held-review-thread signal defers the overlay loader and the pull-request inventory: the MCP server's start-up budget.
+"src/teatree/core/factory/pending_pr_health.py" = 3
+# 1 each: the card subject and the escalation card are kept off the cold loop tick (tick startup budget).
+"src/teatree/core/owner_grant_subjects.py" = 1
+"src/teatree/core/models/blocked_step.py" = 1
+"src/teatree/core/intake/ticket_wanted_park.py" = 1
+"src/teatree/core/answering/owner_actions.py" = 1
+# 2: the survivor notice and its stop answer name the ticket off the cold loop tick.
+"src/teatree/core/worktree/survivor_notice.py" = 2
+"src/teatree/core/_checking_gather.py" = 2
+# 2: the dedupe-audit facade defers `from teatree.core.models import
+# TicketSweepRun` — an ORM import that must resolve after the app
+# registry is ready, so it stays call-time; the close facade defers
+# `teatree.core.merge.partial_merge`, which the cold tick imports through here.
+"src/teatree/core/issue_hygiene.py" = 3
+# 2: the reporting home defers `teatree.core.models.known_issue` in `_record_row` and `clear`: tasks, notify and
+# the fleet wire import this module at top, before the app registry is ready, so the ORM read stays call-time.
+"src/teatree/core/factory/report.py" = 2
+# 1: the retract action defers `teatree.core.backend_factory.messaging_from_overlay`: the reply path reads the
+# backend through that module at call time, and the action reads the same binding, so one patch reaches both.
+"src/teatree/core/answering/coordinator_actions.py" = 1
+# 1: the recorded owner-words reader defers `teatree.core.models.owner_grant`: send_proxy imports this
+# module at top and is itself imported before the app registry is ready, so the ORM read stays call-time.
+"src/teatree/core/publishing/owner_words.py" = 1
+# 1: card repair validates transport text only when repairing a row, keeping its subject schemas off the cold tick.
+"src/teatree/core/question_heal.py" = 1
+# 3: `comment` lazily imports `issue_hygiene`, `overlay_loader`, and
+# `self_forge_identities` to keep the management-command import light — the
+# established lazy-command-import convention this file's siblings use.
+"src/teatree/core/management/commands/_note_commands.py" = 3
+# The load-time conformance checker resolves `OverlayBase` at
+# call time because `teatree.core.overlay` reaches back into the loader that imports
+# this module — a genuine cycle, not a lazy-import convenience.
+# 1: it resolves a thread's subject against teatree's own `Ticket` rows — an ORM
+# import that must resolve after the app registry is ready, so it stays call-time.
+"src/teatree/core/owner_dm_sweep.py" = 1
+# 1: the pressure reading (`ResourcePressureMarker`) is an ORM import that must
+# resolve after the app registry is ready, so it stays call-time.
+"src/teatree/core/intake/concurrency.py" = 1
+# 2: the token-budget read (`AnthropicTokenUsage`) and, the merge-throughput
+# read (`PullRequest` + `SweepSkipStreak`) are both ORM imports that must resolve after the
+# app registry is ready, so each stays call-time. The reader sits beside its own signal here
+# rather than in `teatree.loop`, where it would have been an intra-loop deferred edge and
+# hidden from tach's acyclic guard.
+"src/teatree/core/admission_governor.py" = 2
+# The SQL rank needs Ticket.State after Django has registered the Ticket model;
+# phase_spellings is a pure leaf and is imported eagerly in admission_priority.
+# 2: the start-approval rank reads `ticket_start_record`, which imports the Ticket model this module ranks for.
+"src/teatree/core/admission_priority.py" = 2
+# 1: the refused teardown names `core.tasks`, which imports the factory package.
+"src/teatree/core/factory/refused_teardown.py" = 1
+# 1: the claim reads its owner process call-time, which keeps the data directory out of sandbox imports.
+"src/teatree/core/managers_task_claim.py" = 1
+# 1: the outside block reads `E2eMandatoryRun`, a facet the Ticket model imports.
+"src/teatree/core/models/e2e_blocked_outside.py" = 1
+# 1: the forced rerun marker lives in `task_input_key`, which imports this module's model peers.
+"src/teatree/core/models/task_enqueue.py" = 1
+# 3: every `AppConfig.ready()` registration is call-time by Django's own contract —
+# the app registry is not ready at module import, so these can never be top-level.
+# 4: `ready()` runs before the app registry is ready, so wiring the fleet-admission refusal stays call-time.
+"src/teatree/core/apps.py" = 8
+"src/teatree/core/checking.py" = 1
+"src/teatree/core/cleanup/cleanup.py" = 1
+"src/teatree/core/cost.py" = 1
+# 2: the health signal reads the ORM-backed admission quota cache at call time
+# — `admission_governor.pressure_for` and `admission_pressure.PressureBand`
+# must resolve after the app registry is ready, so both stay call-time.
+"src/teatree/core/factory/operational_health.py" = 2
+# Fleet-safety Stage 2 mutex (teatree.core.fleet.claim / .wire). The Django-aware
+# wire layer defers `from teatree.core.models import ImplementedIssueMarker` in its
+# three claim-lifecycle functions (ticket_claim_loss / heartbeat_inflight_claims
+# / _heartbeat_one) to keep the sibling claim module Django-free and the wire out
+# of the app-load cycle. Six fault-path imports for health, notify policy, known
+# issue, and user notification also stay call-time: their Django graph is needed
+# only after the app registry is ready and only if the fleet fault fires.
+"src/teatree/core/fleet/wire.py" = 9
+# 1: `t3 push` must work in a bare clone with no Django settings, no DB,
+# and no registered overlay, so `_overlay_github_token` defers `from
+# teatree.core.overlay_loader import get_overlay` and degrades to the ambient
+# credential helper when it raises, rather than importing at module load time.
+"src/teatree/core/forge_push.py" = 2
+# 1: the GitLab arm of the open-MR probe resolves the repo's own code host through
+# `backend_factory.code_host_for_repo_from_overlay`. The import stays call-time
+# for a REFUSAL reason, not a cost one: `probe_open_pr` wraps the call in
+# `except Exception -> UNKNOWN` because it runs inside the git pre-push hook, where a
+# raise aborts the push itself. `backend_factory` reaches `overlay_loader`, which
+# registers the overlay-code-defaults provider AT IMPORT TIME; hoisting the import to
+# module scope moves that side effect outside the guard, so an overlay/Django failure
+# would break every importer of this module instead of degrading to UNKNOWN.
+"src/teatree/core/forge_pr_probe.py" = 2
+# Seven call-time review imports keep the MCP server within its startup-module budget.
+"src/teatree/core/gates/critic_gate.py" = 7
+# 3 (+1: `Ticket` is an ORM import and `diff_display_impacting` an import cycle);
+# +1 each: the owner e2e waiver home imports the DoD gate and the ORM at module level, so both gates defer it.
+"src/teatree/core/gates/dod_gate.py" = 4
+"src/teatree/core/gates/e2e_mandatory_gate.py" = 2
+"src/teatree/core/gates/fix_dod_gate.py" = 1
+# 2: the ship seam alone asks the owner and reads the escape rows; the push seam runs before the app registry.
+"src/teatree/core/gates/guard_rail_ratchet_gate.py" = 2
+# 2: the team-channel check reads the messaging backend, which loads after the gates.
+"src/teatree/core/gates/privacy_gate.py" = 2
+"src/teatree/core/gates/live_post_gate.py" = 2
+# 2: the owner-ratification citation check needs `PlanArtifact` (an ORM read) and
+# `reviewer_identity.is_non_reviewer_role` (imports the model module), both of which
+# must resolve after the app registry is ready, so `_citations_the_owner_did_not_make`
+# keeps both deferred rather than moving one to module scope and leaving the other.
+"src/teatree/core/gates/open_questions_gate.py" = 2
+# 2: a slug's declared forge is read from `core.merge.host_kind`, whose package imports this module (`ci_rollup`).
+"src/teatree/core/forge_host_factory.py" = 2
+"src/teatree/core/gates/owned_repo_guard.py" = 2
+"src/teatree/core/gates/review_request_draft_gate.py" = 1
+"src/teatree/core/gates/review_request_guard.py" = 7
+# 7: overlay_for_mr_url resolves the ambient overlay at call time like resolve_guard_target; the edge is already eager.
+# 6: the hand-off derives live state when the snapshot payload is
+# empty — Worktree / Ticket / PullRequest / LoopLease / SessionHandover are all ORM
+# reads that must resolve after the app registry is ready, so each stays call-time.
+"src/teatree/core/handover.py" = 6
+# _reenqueue_provision defers `from teatree.core.tasks import execute_provision`
+# (call-time, kept lazy) — tasks.py pulls the whole task-execution graph
+# (backend_factory / gates / runners / worktree); a top-level import from this
+# command helper would drag that graph in at command load.
+"src/teatree/core/management/commands/_attachment_commands.py" = 1
+"src/teatree/core/management/commands/_clear_preflight.py" = 1
+"src/teatree/core/management/commands/_e2e_discovery.py" = 1
+# 1: the fleet claim fence (`core.fleet.wire`) stays out of the app-load cycle.
+"src/teatree/core/management/commands/_ensure_pr.py" = 1
+# 2: the deferral bookkeeping reads `PendingPullRequest` and the `db_retry` seam, both
+# ORM-adjacent imports that must resolve after the app registry is ready — the module is
+# imported from the pre-push hook, which runs before Django is set up.
+"src/teatree/core/management/commands/_pr_obligation.py" = 2
+"src/teatree/core/management/commands/_ship/gates.py" = 2
+# 2: this setup-only command must import the ORM model and overlay discovery after
+# Django's app registry is ready; TyperCommand construction remains import-light.
+"src/teatree/core/management/commands/provision_declared_notion_routing.py" = 2
+"src/teatree/core/management/commands/checking.py" = 3
+"src/teatree/core/management/commands/cost.py" = 2
+"src/teatree/core/management/commands/db.py" = 1
+"src/teatree/core/management/commands/dogfood.py" = 1
+"src/teatree/core/management/commands/dream.py" = 2
+"src/teatree/core/management/commands/e2e.py" = 1
+"src/teatree/core/management/commands/followup.py" = 2
+# 0: the claim/drain logic is on the shared `handover.claim_handovers`
+# seam, so the command no longer defers an intra-core import of its own.
+"src/teatree/core/management/commands/handover.py" = 0
+"src/teatree/core/management/commands/lifecycle.py" = 3
+"src/teatree/core/management/commands/loop_dispatch.py" = 3
+"src/teatree/core/management/commands/loop_drain_queue.py" = 1
+"src/teatree/core/management/commands/loop_owner.py" = 4
+# 2: the lease model and active-overlay discovery stay call-time, so command
+# import does not register credential/default providers before Django is ready.
+"src/teatree/core/management/commands/loop_self_improve.py" = 2
+"src/teatree/core/management/commands/loop_slack_answer.py" = 1
+# 1: `discharge-pending` resolves `PendingPullRequest` at call time for the same
+# app-registry reason as the rest of this command's ORM reads.
+# 1: `review`'s handlers were extracted into this module and the deferred import came
+# with them — an extraction inherits its origin's edges, and a NEW file has no peg row,
+# so it lands instantly over a default of 0.
+"src/teatree/core/management/commands/_review_impl.py" = 1
+"src/teatree/core/management/commands/_pending_pr_commands.py" = 1
+"src/teatree/core/management/commands/pr.py" = 1
+"src/teatree/core/management/commands/review.py" = 2
+"src/teatree/core/management/commands/review_request_post.py" = 4
+"src/teatree/core/review/live_head.py" = 1
+# 3: the publish path resolves the forge backend, its models and the outbound
+# privacy scan at call time so the command module stays import-light.
+"src/teatree/core/review/verdict_findings_publish.py" = 3
+# 3: the owner notice split out of the publish path keeps its two deferred notify imports, for the same reason, and its
+# transient taxonomy stays off the cold tick.
+"src/teatree/core/review/verdict_findings_notice.py" = 3
+"src/teatree/core/management/commands/standing_goal.py" = 3
+# 1: both agent_runner refusals became a declared top-level edge; the one left
+# is `review.completion_evidence`, which pulls the review graph at command load.
+"src/teatree/core/management/commands/tasks.py" = 1
+# 4: the sweep subcommands split out to _sweep_commands.py in the ticket
+# god-module split, taking one deferred teatree.core import with them; the four
+# left here (DodE2EOverride, E2EBypassApproval, two get_all_overlays) are real.
+# +1: `e2e-bypass` asks through the e2e waiver home, which imports the models.
+"src/teatree/core/management/commands/ticket.py" = 5
+# 1: the runner is in `agents/ticket_short_description.py` (registered at
+# app-ready), so the command defers one intra-core import instead of two.
+"src/teatree/core/management/commands/ticket_short_describe.py" = 1
+"src/teatree/core/management/commands/worktree.py" = 1
+"src/teatree/core/managers.py" = 2
+# messaging_tokens defers `from teatree.core.send_proxy import read_posting_credential`
+# so the single-credential-reader routes through the proxy without dragging the ORM
+# model registry in pre-app-registry.
+"src/teatree/core/messaging_tokens.py" = 1
+# 6 (+1: the rubric refusal queues its grading review at call time, off the cold merge path; +1: the independent-verdict
+# count loads at the merge, because its guard-rail inventory is three modules the cold tick has no use for)
+"src/teatree/core/merge/authorization.py" = 6
+# 3: with `_record_pr_landed`'s call-time `from teatree.core.models import
+# PullRequest` — the merge-landed ledger write needs the app registry, same as every
+# other ORM read in this file's group.
+"src/teatree/core/merge/execution.py" = 3
+# The keystone post hook moved to its own module and took its
+# call-time ORM imports with it. Only the retry helper is left deferred — `MergeClear`
+# is now a module-level import, the same edge `ci_rollup` already declares. The partial-merge
+# reader is deferred too: a top-level import put three modules on the `t3 mcp serve` import graph.
+"src/teatree/core/merge/post_hook.py" = 2
+# substrate_standing defers `from teatree.core.overlay_loader import infer_overlay_for_url`
+# so resolving a repo's owning overlay stays a call-time read of the live overlay
+# registry — the edge moved here verbatim from merge/authorization.py.
+"src/teatree/core/merge/substrate_standing.py" = 1
+# 6: the hand-cut checkout adoption joins the five resolvers kept off the cold tick.
+"src/teatree/core/model_registries.py" = 6
+"src/teatree/core/models/auto_review_dispatch.py" = 3
+# 3: `find_stale` reads `Ticket`, and the release-on-merge rule reads `PullRequest`
+# twice (`_pr_landed` / `_has_open_pr`) — peer models in this package, so each stays
+# call-time for the same reason the `Ticket` deferral already does.
+"src/teatree/core/models/implemented_issue_marker.py" = 3
+# 1: `_tickets_with_extra` reads `Ticket` rows, and `Ticket` reaches back into this
+# module's package — a genuine model cycle, so the sibling import stays call-time.
+# 1: plan_artifact imports Ticket, and every Ticket facet imports this predicate.
+# 2 (+1: `has_adequate_plan` reads `PlanArtifact` the same way, and plan_artifact imports Ticket)
+"src/teatree/core/models/plan_decision.py" = 2
+"src/teatree/core/models/pull_request.py" = 1
+# 1: settle_at_record defers `from teatree.core.models.approval_dial import
+# auto_answer_by_policy` — a real import cycle (approval_dial -> approval_metrics
+# -> deferred_question -> question_settlement), not a lazy-import convenience.
+"src/teatree/core/models/question_settlement.py" = 1
+# 1: a repeat answered at record resumes its parked task through `task_handoff.schedule_resume`, and
+# task_handoff imports deferred_question, which imports this module through question_settlement: a real cycle.
+# 2 (+1: the prior-decision read of `DeferredQuestion` breaks the same import cycle)
+# 3 (+1: the reused-answer lookup reads the settler through `acting_admin.resolver_of`, which imports deferred_question)
+"src/teatree/core/models/question_repeat.py" = 3
+# 2: rubric_grading_rules reads RubricCriterion.Status from this module: a real cycle.
+"src/teatree/core/models/rubric.py" = 2
+"src/teatree/core/models/task.py" = 7
+# FSM disposition helpers (dispose_unshippable_review / escalate_unmatched_phase_
+# transition) split out of task.py; record_stuck_transition_question defers
+# `from teatree.core.models.deferred_question import DeferredQuestion`
+# (ORM/app-registry — model import in a module loaded during model init).
+# 3 (+1: the review note publish breaks an import cycle)
+"src/teatree/core/models/task_phase_disposition.py" = 3
+# artifacts() defers `from teatree.core.models.ticket_artifacts import
+# collect_ticket_artifacts` (a real import cycle: ticket_artifacts imports the
+# ticket models back). The method — and its deferral — moved here from
+# ticket_status.py in the introspection/status facet split; the peg moved with it.
+"src/teatree/core/models/ticket_introspection.py" = 1
+"src/teatree/core/models/ticket_phase_sessions.py" = 1
+"src/teatree/core/models/ticket_scheduling.py" = 6
+# CLI assembly loads the overlay class before Django is configured — so any overlay
+# module whose import chain reaches `teatree.core.models` at import time breaks every
+# `t3` invocation (tests/teatree_core/test_overlay_ep_import_pre_django.py).
+# Deferring the ORM imports in the modules an overlay's hook surface pulls in (notify,
+# worktree_env, visual_qa) is what keeps that surface import-safe pre-`django.setup()`;
+# those edges are load-bearing and stay.
+"src/teatree/core/notify.py" = 3
+# Both sit on notify.py's import chain, so they keep its pre-`django.setup()` deferral.
+"src/teatree/core/owner_dm/notify_routing.py" = 3
+"src/teatree/core/operator_auth/registered_slack_people.py" = 2
+"src/teatree/core/notify_payload.py" = 1 # maybe_linkify defers the overlay loader, moved here with it
+# notify_ledger.py carries the ORM (BotPing/OutboundClaim/PendingChatInjection) call-time
+# imports that moved out of notify.py when the durable-audit helpers were split off to hold
+# notify.py under the 500-LOC module-health cap. Same pre-`django.setup()` import-safety
+# deferral as notify.py above — the app registry must be ready before these ORM imports resolve.
+# 8: the `record_pulled` is the exact peer of `record_outbound_claim` below it — the same
+# `BotPing` edge, deferred for the same reason, on the audit path of a signal the classifier
+# routed to the pulled surface.
+# 9: `release_unsent_claim` frees a reminder's unsent `BotPing` row before and after its post, the
+# same `BotPing` edge deferred for the same app-registry reason.
+"src/teatree/core/notify_ledger.py" = 9
+"src/teatree/core/on_behalf_egress.py" = 2
+"src/teatree/core/on_behalf_gate_recorded.py" = 10
+"src/teatree/core/on_behalf_post_receipt.py" = 1
+"src/teatree/core/overlay.py" = 3
+"src/teatree/core/overlay_loader.py" = 1
+# overlay_name_of / resolve_overlay_name defer `from teatree.core.overlay_loader import
+# get_all_overlays / OverlayConfigResolver` — these name resolvers were carved out of
+# overlay_loader.py (module-health cap) and call back into it, so the edge is call-time to
+# avoid the loader import cycle.
+"src/teatree/core/overlay_name_resolution.py" = 2
+# overlay_skill_metadata defers `from teatree.core.overlay_loader import get_overlay`
+# so the CLI-build-time caller resolves it only when Django is up.
+"src/teatree/core/overlay_skills.py" = 1
+"src/teatree/core/overlay_url.py" = 1
+# 1: the admin-post text check stays off the loop tick's import path.
+"src/teatree/core/notify_question_drains.py" = 1
+# +1: the issue-number derivation is an ORM-model helper that needs the app registry.
+"src/teatree/core/reference_linkifier.py" = 6
+"src/teatree/core/reply_transport.py" = 1
+# fleet-safety Stage 2: execute_ship re-verifies the fleet-claim fence immediately
+# before BOTH outward writes via a deferred `from teatree.core.fleet import wire`.
+"src/teatree/core/runners/ship.py" = 2
+"src/teatree/core/safe_kill.py" = 1
+# 5: every one is an ORM read (`ImplementedIssueMarker` / `Ticket` / `Task` /
+# `PullRequest`). This module is reached from the scanner factory, which loads before
+# the app registry is populated, so each can only resolve at call time. `_holders`
+# defers its `ImplementedIssueMarker` read, reused by both the read and the
+# reconcile path.
+"src/teatree/core/intake/budget.py" = 6
+"src/teatree/core/intake/scope_cache.py" = 1
+# 5: the wording waiver reads the owner's grant through `core.answering.ordered_text` and the backlog-sweep
+# scope check reads the run task through `core.issue_writes.sweep_attribution` (ORM models), and the proxy is
+# imported before the app registry is ready, so those reads stay call-time.
+"src/teatree/core/send_proxy.py" = 5
+"src/teatree/core/signals.py" = 6 # the shared admission walk (lazy, avoids app-registry-at-load)
+"src/teatree/core/provision/step_runner.py" = 1
+# #61 availability+preset merge: the unified operating-mode resolver defers its
+# intra-core edges — Mode / ModeOverride / ConfigSetting (ORM, app-registry) and the
+# deferred-question drain — cycle-safe and app-registry-safe (mode_resolution is
+# imported before Django apps are ready).
+# 8 -> 5: the fast-hook mirror is deleted (three of its deferrals with it) and
+# the presence heartbeat left this module — it needs no deferral at all.
+"src/teatree/core/mode_resolution.py" = 5
+# stop_snapshot's resume-plan defers `resolve_active_mode` + `ConfigSetting`
+# (ORM/app-registry) to render the mode/schedule lines.
+"src/teatree/core/stop_snapshot.py" = 2
+# _record_attachment_hold_question defers `from teatree.core.models.
+# deferred_question import DeferredQuestion` (ORM/app-registry) to escalate an
+# intake attachment-gate hold instead of silently freezing the ticket.
+"src/teatree/core/tasks.py" = 11 # the claim compare-and-swap + the shared admission walk, and the transition runners and the landscape survey the cold tick never runs
+"src/teatree/core/agent_admission.py" = 1 # lazy governor import, avoids app-registry-at-load
+# live_agent_count defers `from teatree.core.models import Task` for the same
+# reason its headless sibling does — the ceiling comparison reads the ORM, and this
+# module is imported from a bare PreToolUse/TaskCreated hook process, so an
+# app-registry read at module load would break the cold import.
+"src/teatree/core/dispatch_admission.py" = 2
+# The drain-starvation probe reads `Task` and the cheap-phase vocabulary, both of
+# which resolve only once the app registry is ready, so each stays call-time — the same
+# reason its `core/intake/budget.py` sibling defers its own ORM reads.
+"src/teatree/core/factory/drain_starvation.py" = 2
+# 2 (+1): complete_claimed() defers `release_task_occupancy` — worktree_occupancy.py
+# imports `Task` at module level, so a top-level import back would be a circular import.
+# 3 (+1): this module's fail() defers the same import, releasing per `by_holder`.
+# 4 (+1: `claim` refuses an irrelevant task through `task_relevance`, an import cycle)
+"src/teatree/core/models/task_claim.py" = 4 # lazy _claimable_now_q park predicate import
+# The waiting-lane covering-CLEAR match reads the shared
+# supersede helper (superseding_context / clear_is_superseded) and the promoted
+# repo resolver — deferred for import-weight (merge/__init__ pulls the whole merge
+# subtree, factory_signal_queries the signal stack) to keep waiting.py light.
+"src/teatree/core/waiting.py" = 3
+# Same pre-`django.setup()` import-safety deferral as notify.py above: worktree_env
+# is on the overlay hook surface, so its ORM imports are call-time.
+"src/teatree/core/worktree/worktree_env.py" = 6
+"src/teatree/core/worktree/worktree_tasks.py" = 1
+# 1: the single-branch pin resolver lives with the gate that enforces it; a
+# module-level edge would pull the whole gates subtree into this branch-naming leaf,
+# which every provisioning path imports.
+"src/teatree/core/worktree/branch_classification.py" = 4
+"src/teatree/core/admission/measured_runtime.py" = 1
+"src/teatree/core/admission_pressure.py" = 1
+"src/teatree/core/answering/work_item_filing.py" = 1
+"src/teatree/core/cleanup/removal_proof.py" = 1
+"src/teatree/core/cleanup/unshipped_work.py" = 1
+"src/teatree/core/cleanup/working_tree_dirt.py" = 1
+"src/teatree/core/gates/merge_quality_gate.py" = 2
+"src/teatree/core/gates/orphan_guard.py" = 2
+"src/teatree/core/gates/review_request_batch_gate.py" = 1
+"src/teatree/core/intake/resolve.py" = 1
+"src/teatree/core/management/commands/_workspace/cleanup.py" = 1
+"src/teatree/core/management/commands/_workspace/ticket_intake.py" = 1
+"src/teatree/core/management/commands/repro.py" = 1
+"src/teatree/core/managers_admission.py" = 1
+"src/teatree/core/models/ticket_evidence.py" = 1
+"src/teatree/core/owner_dm/question_ticket.py" = 1
+# 2: the one forge-write guard lookup defers the overlay loader and the send proxy, which load the backends that ask it.
+"src/teatree/core/overlays/forge_write_hook.py" = 2
+"src/teatree/core/review/critic_continuity.py" = 1
+"src/teatree/core/review/nit_publish.py" = 1
+"src/teatree/core/review/stale_tasks.py" = 1
+"src/teatree/core/runners/provision.py" = 1
+"src/teatree/core/telemetry/admission.py" = 2
+"src/teatree/core/worktree/ticket_workspace_repair.py" = 1
+"src/teatree/core/worktree/worktree_done.py" = 2
+# 1: overlay discovery reads the registry at call time
+"src/teatree/core/answering/appliers.py" = 1
+# 1: `checkout_heads` is an import cycle with the ticket e2e route
+"src/teatree/core/evidence/e2e_need.py" = 1
+# 1: the `Ticket` ORM import needs the app registry
+"src/teatree/core/forge_read.py" = 1
+# 1: `task_relevance` is an import cycle
+"src/teatree/core/models/task_supersession.py" = 1
+# 1: the task model imports this module's ticket
+"src/teatree/core/models/thread_binding.py" = 1
+# 1: `ci_rollup` imports this module
+"src/teatree/core/review/head_workflow_runs.py" = 1
+# 1: `ci_rollup` needs the app registry
+"src/teatree/core/review/live_description.py" = 1
+# 1: `enqueue_phase_task` stays off the cold merge path
+"src/teatree/core/review/rubric_grading.py" = 1
+# 1: the testing findings module stays off the cold tick, so its constant is read where it is used
+"src/teatree/core/models/ticket_e2e_route.py" = 1
+# 1 each: the owner-card subject helpers (`owner_card_subject`, `card_subject`) are two modules the cold tick has no
+# use for and its import budget has no headroom (`test_tick_startup_budget`), so each caller reads them where used.
+"src/teatree/core/gates/merge_item_waiver.py" = 1
+"src/teatree/core/modelkit/question_card.py" = 2
+"src/teatree/core/models/deferred_question.py" = 1
+"src/teatree/core/models/directive.py" = 1
+"src/teatree/core/review/mr_state_question.py" = 1
+"src/teatree/core/worktree/unshipped_work.py" = 1
+# 3: the self-review's code-nit helpers (`self_review_nits`) are read where a review's nits are judged; the cold
+# tick loads the self-review model with every model and has no use for them.
+"src/teatree/core/models/self_review.py" = 3
+# 1: the mint computes the input key only when it creates a row, and the key module stays off the cold tick.
+"src/teatree/core/factory/phase_task_mint.py" = 1
+# 1: the testing-gate refusal is read only when a testing result is refused; its module stays off the cold tick.
+"src/teatree/core/deterministic_phases.py" = 1
+# 1: the conversation-end check is read only when a continuation is judged; its module stays off the cold tick.
+"src/teatree/core/models/task_continuation.py" = 1
+[intra_loop]
+# 1: the tick-budget clip is read only inside a scan; its module stays off the cold tick.
+"src/teatree/loop/phases/scan.py" = 1
+# 1: candidate discovery is built only when the intake scanner runs; its module stays off the cold tick.
+"src/teatree/loop/scanners/issue_intake.py" = 1
+# 1: the rubric hold enqueues a planning or grading task, and the enqueue module stays off the cold tick.
+"src/teatree/loop/scanners/pr_sweep_review_gate.py" = 1
+# 2: rule H, its transitions and its settle, is read only when the board reconciles forge truth; it stays off the cold tick.
+"src/teatree/loop/scanners/board_reconcile.py" = 2
+# 1: the description-edit reaction steers a run through the live client, whose modules stay off the cold tick.
+"src/teatree/loop/scanners/event_reactions/issues.py" = 1
+"src/teatree/loop/domain_jobs.py" = 1
+"src/teatree/loop/domain_optional_scanner_jobs.py" = 1
+"src/teatree/loop/global_scanner_factories.py" = 1
+"src/teatree/loop/loop_scoping.py" = 1
+# Each sibling (split out to keep persistence under the module-health LOC cap) imports
+# persistence's shared ticket/task helpers at top level, so persistence can only import
+# it lazily — the load-bearing edge that breaks the persistence<->sibling import cycle.
+# persistence defers `persistence_reviewer.handle_reviewer`; that leaf in turn defers
+# `persistence_self_pr_review.handle_self_pr_review` for the same reason.
+"src/teatree/loop/persistence.py" = 2
+"src/teatree/loop/persistence_reviewer.py" = 1
+"src/teatree/loop/phases/render.py" = 8
+"src/teatree/loop/scanners/outbound_audit_overlay_verifiers.py" = 5
+"src/teatree/loop/scanners/slack_mentions.py" = 1
+"src/teatree/loop/sweep_on_demand.py" = 2
+"src/teatree/loop/tick_freshness.py" = 2
+# The tick-time transient auto-requeue (`from teatree.loop.transient_requeue import
+# requeue_transient_failed`) is deferred for the same reason as the sibling
+# `run_boot_sweeps` import beside it — loaded at tick time so importing
+# `tick_recovery` never pulls the Django-model-touching sweep into the loop
+# module-load path.
+"src/teatree/loop/tick_recovery.py" = 3
+"src/teatree/loop/slack_answer/priority_directive.py" = 1
+# 1: reaping done worktrees is a lazy ORM import
+"src/teatree/loop/mechanical_resources.py" = 1

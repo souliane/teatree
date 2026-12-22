@@ -1,0 +1,36 @@
+# The secret writer patches the Secrets that hold people's own secrets, one per kind, and the one of the dashboard's own
+# set-up (the GitHub sign-in app's secret), and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: secret-writer
+  labels:
+    app.kubernetes.io/name: teatree
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames:
+      - factory-personal-gitlab
+      - factory-personal-github
+      - factory-personal-claude
+      - factory-personal-anthropic
+      - factory-personal-slack
+      - factory-personal-notion
+      - factory-personal-microsoft
+      - factory-personal-gitlab-consent
+      - factory-sign-in
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: secret-writer
+  labels:
+    app.kubernetes.io/name: teatree
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: secret-writer
+subjects:
+  - kind: ServiceAccount
+    name: admin

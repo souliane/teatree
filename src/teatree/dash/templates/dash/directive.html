@@ -1,0 +1,14 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Directive {{ directive.pk }}{% endblock %}
+{% block content %}
+  {% ac_page_head "The words of a directive" %}{% endac_page_head %}
+  {% ac_section "Its words" id="words" %}
+    <p style="white-space: pre-wrap">{{ directive.raw_text }}</p>
+  {% endac_section %}
+  {% if source %}
+    {% ac_section "The message they came from" id="source" %}
+      <p style="white-space: pre-wrap">{{ source.body }}</p>
+    {% endac_section %}
+  {% endif %}
+{% endblock %}

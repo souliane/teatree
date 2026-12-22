@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# The `ty` a run pod finds first on its PATH (`uv run ty` reaches it through agent-bin/uv): the project's own ty.
+here="$(cd "$(dirname "$0")" && pwd)"
+IFS=: read -ra dirs <<<"$PATH"
+for dir in "${dirs[@]}"; do
+    if [ -x "$dir/ty" ] && ! [ "$dir" -ef "$here" ]; then
+        exec "$dir/ty" "$@"
+    fi
+done
+echo "run pod: no ty on PATH besides this wrapper; run it in the project env: uv run ty ..." >&2
+exit 127

@@ -1,0 +1,5 @@
+{% load ac_ui %}{% ac_page_head pr_board.headline %}{% ac_walker label="Pull requests that need you" %}{% endac_page_head %}
+{% if pr_board.inventory_warning %}{% include "dash/components/finding_row.html" with variant="notice" tone="warn" text=pr_board.inventory_warning %}{% endif %}
+{% ac_board "Open pull requests by who acts next" %}
+  {% for group in pr_board.groups %}{% ac_board_column group.name count=group.count prev_href=group.prev_url next_href=group.next_url page_size=group.page_size empty="None" data_test="pr-group" data_pr_group=group.name %}{% for card in group.cards %}{% include "dash/components/mr.html" with variant="card" %}{% endfor %}{% endac_board_column %}{% endfor %}
+{% endac_board %}

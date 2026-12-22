@@ -1,0 +1,13 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Requests{% endblock %}
+{% block content %}
+  {% ac_page_head "What agents asked" lead="An agent that does not know something asks. Rules and earlier answers settle most of it; the rest becomes a question in the inbox." %}{% endac_page_head %}
+  {% ac_section "Questions that reached a person in the last 7 days" id="weekly-cards" %}
+    {% ac_stats %}{% for row in weekly_cards %}{% include "dash/components/admin_card.html" with variant="tally" %}{% endfor %}{% endac_stats %}
+  {% endac_section %}
+  {% ac_section "All requests" id="requests" note="the newest first" %}
+    {% if rows %}<ul class="dash-list" data-ui-local="row-list">{% for row in rows %}{% include "dash/components/admin_card.html" with variant="request" %}{% endfor %}</ul>
+    {% else %}{% ac_empty_state "No agent has asked anything yet" %}{% endif %}
+  {% endac_section %}
+{% endblock %}

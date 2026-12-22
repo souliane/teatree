@@ -1,0 +1,279 @@
+# test-path: cross-cutting
+"""``plan_snapshot`` — the DB→file snapshot plan, its exclusions, and its fingerprint.
+
+Pure over injected dicts (no DB), so the direction and the exclusions are pinned
+directly: the CURRENT shipped file is the base (a hand edit survives a snapshot run),
+a live global row becomes a PROPOSED change, and safety-posture / dark-flag /
+workflow-engagement keys are declined whatever the live box says.
+"""
+
+import tomllib
+from typing import Any
+
+from teatree.config.cold_defaults import DEFAULTS_TOML, flatten_settings_table
+from teatree.config.defaults_snapshot import (
+    _HEADER,
+    WORKFLOW_ENGAGEMENT_KEYS,
+    ShippedFile,
+    SnapshotChange,
+    change_table,
+    conservative_keys,
+    default_category_keys,
+    pinned_fail_closed_keys,
+    plan_snapshot,
+    render_toml,
+)
+from teatree.config.feature_flags import dark_flags
+from teatree.config.known_settings import ALL_KNOWN_CONFIG_SETTINGS
+from teatree.config.schema import Category, setting_meta
+from teatree.config.setting_groups import grouped_key_order
+from teatree.config.setting_registries import SAFETY_POSTURE_KEYS
+from teatree.mcp.write_tools import refuse_reason
+
+
+def _shipped() -> dict[str, Any]:
+    """The committed ``[teatree]`` table in the FLAT namespace the planner works in."""
+    return flatten_settings_table(tomllib.loads(DEFAULTS_TOML.read_text())["teatree"])
+
+
+def _emitted(text: str) -> dict[str, Any]:
+    """A rendered document's ``[teatree]`` table, flattened back to the flat namespace."""
+    return flatten_settings_table(tomllib.loads(text)["teatree"])
+
+
+def _plan(live_global: dict[str, Any], *, shipped=None, overlay_rows=None, base=None):
+    table = _shipped() if shipped is None else shipped
+    return plan_snapshot(
+        shipped=ShippedFile(
+            table=table,
+            text=DEFAULTS_TOML.read_text(encoding="utf-8") if base is None else base,
+            _code_defaults=_shipped(),
+        ),
+        live_global=live_global,
+        overlay_scope_rows=overlay_rows or [],
+    )
+
+
+class TestDirectionIsDbIntoTheFile:
+    def test_a_live_global_row_becomes_a_proposed_change(self) -> None:
+        current = _shipped()["review_auto_daily_cap"]
+        plan = _plan({"review_auto_daily_cap": current - 10})
+        assert plan.changes == (
+            SnapshotChange(
+                key="review_auto_daily_cap",
+                shipped=current,
+                proposed=current - 10,
+                scope="global",
+            ),
+        )
+        assert _emitted(plan.toml)["review_auto_daily_cap"] == current - 10
+
+    def test_no_live_rows_proposes_nothing_and_reproduces_the_file(self) -> None:
+        plan = _plan({})
+        assert plan.changes == ()
+        assert _emitted(plan.toml) == _shipped()
+
+    def test_a_hand_edited_value_survives_a_snapshot_run(self) -> None:
+        # The file is the BASE, not an output of the in-code defaults: a key the operator
+        # hand-edited and the live box does not override keeps the hand-edited value.
+        hand_edited = {**_shipped(), "review_auto_daily_cap": 20}
+        plan = _plan({}, shipped=hand_edited)
+        assert plan.changes == ()
+        assert _emitted(plan.toml)["review_auto_daily_cap"] == 20
+
+    def test_a_live_row_equal_to_the_shipped_value_is_not_a_change(self) -> None:
+        current = _shipped()["review_auto_daily_cap"]
+        assert _plan({"review_auto_daily_cap": current}).changes == ()
+
+    def test_a_key_absent_from_the_file_is_proposed_at_its_code_default(self) -> None:
+        without = {k: v for k, v in _shipped().items() if k != "review_auto_daily_cap"}
+        plan = _plan({}, shipped=without)
+        assert [(c.key, c.proposed, c.scope) for c in plan.changes] == [
+            ("review_auto_daily_cap", _shipped()["review_auto_daily_cap"], "code-default")
+        ]
+        assert plan.changes[0].shipped is None
+
+
+class TestNeverMovedThroughThisPath:
+    def test_safety_posture_live_override_is_declined(self) -> None:
+        # The live box moved the key AWAY from what ships; the snapshot declines either
+        # direction — a safety-posture key never travels this path.
+        plan = _plan({"send_proxy_allowlist": ["example.test"]})
+        assert plan.changes == ()
+        assert _emitted(plan.toml)["send_proxy_allowlist"] == _shipped()["send_proxy_allowlist"]
+        assert {d.key: d.reason for d in plan.declined}["send_proxy_allowlist"] == "safety-posture"
+
+    def test_every_safety_and_dark_key_is_declined_even_when_the_live_box_moved_it(self) -> None:
+        moved = dict.fromkeys(SAFETY_POSTURE_KEYS | frozenset(dark_flags()), "__moved__")
+        plan = _plan(moved)
+        assert plan.changes == ()
+        emitted = _emitted(plan.toml)
+        shipped = _shipped()
+        for key in moved:
+            if setting_meta(key).category is Category.DEFAULT:
+                assert emitted[key] == shipped[key]
+            else:
+                assert key not in emitted
+
+    def test_a_cold_hook_gate_kill_switch_is_declined(self) -> None:
+        plan = _plan({"foreign_branch_push_gate_enabled": False})
+        assert plan.changes == ()
+        assert _emitted(plan.toml)["foreign_branch_push_gate_enabled"] is True
+        assert {d.key: d.reason for d in plan.declined}["foreign_branch_push_gate_enabled"] == "cold-hook-gate"
+
+    def test_a_warm_gate_kill_switch_is_declined(self) -> None:
+        plan = _plan({"gate_relaxation_gate_enabled": False})
+        assert plan.changes == ()
+        assert _emitted(plan.toml)["gate_relaxation_gate_enabled"] == _shipped()["gate_relaxation_gate_enabled"]
+        assert {d.key: d.reason for d in plan.declined}["gate_relaxation_gate_enabled"] == "safety-gate"
+
+    def test_every_key_the_mcp_surface_refuses_is_unmovable_here_too(self) -> None:
+        # One idea on two surfaces: a key too dangerous for an agent to flip over MCP is
+        # too dangerous to bake into every fresh install. `config` sits below `mcp` and
+        # cannot import it, so the lane lists are held equal HERE rather than by an import
+        # — an MCP refusal lane this set does not cover turns this red.
+        refused = {key for key in ALL_KNOWN_CONFIG_SETTINGS if refuse_reason(key)}
+        assert refused
+        assert refused <= pinned_fail_closed_keys()
+
+    def test_workflow_engagement_override_is_declined(self) -> None:
+        plan = _plan({"active_loop_schedule": "aggressive"})
+        assert plan.changes == ()
+        assert {d.key for d in plan.declined} >= {"active_loop_schedule"}
+
+    def test_conservative_keys_is_the_pinned_set_plus_workflow(self) -> None:
+        assert conservative_keys() == pinned_fail_closed_keys() | WORKFLOW_ENGAGEMENT_KEYS
+
+    def test_the_owner_named_key_is_conservative(self) -> None:
+        assert {"active_loop_schedule"} <= WORKFLOW_ENGAGEMENT_KEYS
+
+    def test_a_malformed_live_value_is_declined_never_fatal(self) -> None:
+        plan = _plan({"provision_max_concurrency": []})
+        assert plan.changes == ()
+        assert {d.key: d.reason for d in plan.declined}["provision_max_concurrency"] == "uncoercible"
+
+
+class TestNonDefaultRowsAreReportedNeverEmitted:
+    def test_secret_row_is_skipped_and_reported(self) -> None:
+        plan = _plan({"operator_oauth_apps": {"gitlab": {"client_id": "synthetic"}}})
+        assert "operator_oauth_apps" not in _emitted(plan.toml)
+        assert "operator_oauth_apps" in plan.skipped_secret
+
+    def test_personal_row_is_skipped_and_reported(self) -> None:
+        plan = _plan({"openai_compatible_base_url": "https://router.example.test"})
+        assert "openai_compatible_base_url" not in _emitted(plan.toml)
+        assert "openai_compatible_base_url" in plan.skipped_personal
+
+    def test_stale_unknown_key_is_reported(self) -> None:
+        assert "issue_implementer_require_label" in _plan({"issue_implementer_require_label": True}).stale_keys
+
+    def test_overlay_scope_rows_are_reported_sorted(self) -> None:
+        plan = _plan({}, overlay_rows=[("t3-teatree", "review_skill"), ("t3-teatree", "agent_harness")])
+        assert plan.overlay_scope_rows == (("t3-teatree", "agent_harness"), ("t3-teatree", "review_skill"))
+
+
+class TestSerialisedShape:
+    def test_default_category_keys_is_exactly_what_the_file_carries(self) -> None:
+        assert default_category_keys() == frozenset(_shipped())
+
+    def test_render_toml_round_trips_a_table_through_the_canonical_shape(self) -> None:
+        assert _emitted(render_toml(_shipped())) == _shipped()
+
+    def test_a_sibling_seed_table_survives_a_re_render(self) -> None:
+        # The generator used to build a FRESH document holding only `[teatree]`, so the
+        # first snapshot run would silently delete the loop/mode/schedule seed tables that
+        # now live beside it.
+        base = "[teatree]\nreview_auto_daily_cap = 3\n\n[loops.inbox]\ndelay_seconds = 60\n"
+        rendered = render_toml({**_shipped(), "review_auto_daily_cap": 4}, base_text=base)
+        assert tomllib.loads(rendered)["loops"] == {"inbox": {"delay_seconds": 60}}
+        assert _emitted(rendered)["review_auto_daily_cap"] == 4
+
+    def test_without_a_base_the_render_carries_only_the_teatree_table(self) -> None:
+        # Control for the case above: with no base text there is nothing to preserve, so a
+        # surviving sibling table could only have come from the base — the assertion is not
+        # passing on ambient file content.
+        assert "loops" not in tomllib.loads(render_toml(_shipped()))
+
+    def test_a_snapshot_preserves_every_shipped_seed_table(self) -> None:
+        document = tomllib.loads(_plan({}).toml)
+        assert set(document) == {"teatree", "loops", "loop_presets", "modes", "schedules"}
+
+    def test_file_carries_exactly_the_default_category_keys(self) -> None:
+        emitted = _emitted(_plan({}).toml)
+        assert set(emitted) == set(_shipped())
+        for key in emitted:
+            assert setting_meta(key).category is Category.DEFAULT
+
+    def test_a_snapshot_with_no_live_rows_reproduces_the_committed_file_byte_for_byte(self) -> None:
+        # The committed file is a fixed point of the renderer, so a proposal's diff shows
+        # only real value changes — never a re-serialisation churn the owner must read past.
+        assert _plan({}).toml == DEFAULTS_TOML.read_text(encoding="utf-8")
+
+    def test_the_committed_file_opens_with_the_renderers_header(self) -> None:
+        # A snapshot over the existing file preserves the file's OWN header, so `_HEADER`
+        # is only reached when the file is absent — and would silently rot. Pinning the two
+        # in lockstep keeps a from-scratch write documenting the same tables.
+        assert DEFAULTS_TOML.read_text(encoding="utf-8").startswith(_HEADER)
+
+    def test_the_header_says_the_settings_table_is_generated(self) -> None:
+        # The snapshot writes `[teatree]`, and a reader who takes the written file as
+        # hand-editable loses their edit to the next render without being told why.
+        header = _plan({}).toml.split("\n\n")[0]
+        assert "`[teatree]` IS GENERATED" in header
+        assert "generate_defaults_toml.py --write" in header
+
+
+class TestTheRenderedBlockIsNested:
+    """The writer emits the nested shape, so an approved snapshot never re-flattens the file."""
+
+    def _block(self, text: str) -> str:
+        """The ``[teatree.*]`` region — from its first group table to the sibling seed tables."""
+        section = text[text.index("\n[teatree.") :]
+        end = section.find("\n[loops.")
+        return section if end < 0 else section[:end]
+
+    def _key_order(self, text: str) -> tuple[str, ...]:
+        return tuple(line.split(" =")[0] for line in self._block(text).splitlines() if " = " in line)
+
+    def test_the_rendered_keys_follow_the_group_walk_not_the_alphabet(self) -> None:
+        order = self._key_order(render_toml(_shipped()))
+        assert order == grouped_key_order(order)
+        assert order != tuple(sorted(order)), "the renderer emitted one flat alphabetical wall"
+
+    def test_each_level_of_the_hierarchy_is_a_real_table_path(self) -> None:
+        headers = [line for line in self._block(render_toml(_shipped())).splitlines() if line.startswith("[")]
+        assert headers[0] == '[teatree.Agents."Mode & harness"]'
+        assert max(header.count(".") for header in headers) >= 3, headers
+
+    def test_a_key_the_file_is_missing_is_restored_under_its_own_group_table(self) -> None:
+        # The one path that INSERTS a key: a DEFAULT key absent from the file falls back to
+        # its code default, and must land in its group rather than appended at the bottom.
+        without = {key: value for key, value in _shipped().items() if key != "provision_max_concurrency"}
+        block = self._block(_plan({}, shipped=without).toml)
+        group = block.index("[teatree.Infrastructure.Provisioning]")
+        group_end = block.index("\n[", group + 1)
+        assert group < block.index("\nprovision_max_concurrency = ") < group_end
+
+    def test_a_genuine_sub_table_setting_keeps_its_own_top_level_path(self) -> None:
+        # ``mr_reminder`` is a declared setting whose value IS a table, not a group wrapper, so it
+        # must stay reachable at ``[teatree.mr_reminder]`` rather than sink into its group. Its
+        # header carries the key's help text as the same trailing comment every other key's
+        # line carries, so the path is read off the line with that comment removed.
+        headers = {line.split(" #")[0] for line in render_toml(_shipped()).splitlines()}
+        assert "[teatree.mr_reminder]" in headers
+
+    def test_nesting_the_block_moved_no_value(self) -> None:
+        assert _emitted(render_toml(_shipped())) == _shipped()
+
+
+class TestChangeTable:
+    def test_rows_carry_key_current_proposed_and_scope(self) -> None:
+        current = _shipped()["review_auto_daily_cap"]
+        headers, rows = change_table(_plan({"review_auto_daily_cap": current - 10}).changes)
+        assert headers == ["setting", "shipped now", "proposed", "scope"]
+        assert rows == [["review_auto_daily_cap", str(current), str(current - 10), "global"]]
+
+    def test_an_absent_shipped_value_renders_as_absent(self) -> None:
+        without = {k: v for k, v in _shipped().items() if k != "review_auto_daily_cap"}
+        _headers, rows = change_table(_plan({}, shipped=without).changes)
+        assert rows[0][1] == "(absent)"

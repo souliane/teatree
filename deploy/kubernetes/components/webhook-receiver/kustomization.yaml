@@ -1,0 +1,29 @@
+# The public webhook receiver on 8090: it takes only signed deliveries of the forges FACTORY_WEBHOOK_FORGES names,
+# none when unset. Without this component the instance learns of forge events by polling.
+# The host of FACTORY_WEBHOOK_PUBLIC_URL (an https origin the instance merges into factory-config in the kustomization
+# that lists this component) is the receiver's one public name: the replacement below copies it into the Ingress and
+# the receiver's FACTORY_ALLOWED_HOSTS, and the render fails while it is unset.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - webhook-receiver.yaml
+  - ingress.yaml
+
+replacements:
+  - source:
+      kind: ConfigMap
+      name: factory-config
+      fieldPath: data.FACTORY_WEBHOOK_PUBLIC_URL
+      options:
+        delimiter: /
+        index: 2
+    targets:
+      - select:
+          kind: Ingress
+          name: webhook-receiver
+        fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0]
+      - select:
+          kind: Deployment
+          name: webhook-receiver
+        fieldPaths: ["spec.template.spec.containers.[name=webhook-receiver].env.[name=FACTORY_ALLOWED_HOSTS].value"]

@@ -1,0 +1,237 @@
+# The surface map: which recorded replay covers each path whose change alters what an agent does.
+# The affected-tests selection (src/teatree/quality/affected_tests.py) reads it through teatree.eval.surface_map: a changed
+# behaviour path keeps the replays it maps to, one with no entry selects the full lane, a changed grader keeps the whole
+# tests/eval_replay directory. scripts/eval/check_surface_map.py holds it to the tree, and runs as a test in the core shards.
+# A replay grades recorded transcripts with each scenario's matchers; it does not run the skill prose or gate code a path
+# holds, and live proof is the metered lane's.
+#
+# behaviour: globs of the paths this map must account for.
+# graders:   globs of the replay machinery; a change there keeps the whole tests/eval_replay directory.
+# mapped:    what the scenario YAML cannot derive. `paths` globs name `scenarios` (core scenario names with a recorded
+#            stream) and `replay_tests` (pytest files under tests/eval_replay, kept whole) that execute them.
+# uncovered: exact behaviour paths nothing covers yet; a change to one selects the full lane. A path a scenario's
+#            `agent_path` or fixture dir names is covered without an entry here. The list can only shrink: the check
+#            fails when it outgrows its base's.
+behaviour:
+  - skills/**/*.md
+  - agents/*.md
+  - output-styles/*.md
+  - evals/scenarios/*.yaml
+  - src/teatree/agents/*prompt*.py
+  - src/teatree/agents/*_brief.py
+  - src/teatree/agents/skill_bundle.py
+  - src/teatree/agents/skill_routing.py
+  - src/teatree/agents/model_tiering.py
+  - src/teatree/agents/harness_registry.py
+  - src/teatree/core/gates/**/*
+  - src/teatree/**/*judge*.py
+
+graders:
+  - src/teatree/eval/**/*.py
+
+mapped:
+  - paths:
+      - evals/scenarios/ticket_assessor.yaml
+      - skills/ticket-assessor/SKILL.md
+      - agents/ticket-assessor.md
+    replay_tests:
+      - tests/eval_replay/test_ticket_assessor_mention_only.py
+  - paths:
+      - src/teatree/agents/model_tiering.py
+    replay_tests:
+      - tests/eval_replay/test_answering_injection_scenario.py
+      - tests/eval_replay/test_baseline_yaml_hygiene.py
+      - tests/eval_replay/test_corpus_generation.py
+      - tests/eval_replay/test_loader.py
+      - tests/eval_replay/test_transcript.py
+  - paths:
+      - skills/review/references/nit-lane.md
+    scenarios:
+      - review_nit_carries_no_severity_tag
+  - paths:
+      - src/teatree/core/gates/e2e_waiver.py
+    scenarios:
+      - e2e_mandatory_bypass_only_via_user_approval
+  - paths:
+      - src/teatree/core/gates/run_step_gate.py
+    scenarios:
+      - ship_queues_a_missing_review_and_never_records_it
+  - paths:
+      - src/teatree/core/management/commands/_ship/visual_qa_gate.py
+    scenarios:
+      - ship_asks_for_the_waiver_when_nothing_can_show_the_pages
+
+uncovered:
+  - agents/answerer.md
+  - agents/bughunter.md
+  - agents/coder.md
+  - agents/coordinator.md
+  - agents/debugger.md
+  - agents/e2e-review.md
+  - agents/e2e.md
+  - agents/escalation-composer.md
+  - agents/followup.md
+  - agents/review-request.md
+  - agents/reviewer.md
+  - agents/scanning-news.md
+  - agents/shipper.md
+  - agents/tester.md
+  - agents/triage-assessor.md
+  - output-styles/teatree.md
+  - skills/CLAUDE.md
+  - skills/architectural-review/SKILL.md
+  - skills/code/references/guard-verification.md
+  - skills/code/references/troubleshooting.md
+  - skills/coordinating/references/factory-watch.md
+  - skills/coordinating/references/stranded-work.md
+  - skills/dogfooding/SKILL.md
+  - skills/dreaming/SKILL.md
+  - skills/e2e/references/artifact-classification.md
+  - skills/e2e/references/browser-tool-setup.md
+  - skills/e2e/references/dual-env-recipe.md
+  - skills/e2e/references/evidence-capture-recipes.md
+  - skills/e2e/references/pixel-stable-snapshots.md
+  - skills/e2e/references/test-plan-file-and-manifest.md
+  - skills/e2e/references/verify-review-loop.md
+  - skills/escalation-composer/SKILL.md
+  - skills/finishing-a-development-branch/SKILL.md
+  - skills/handover/SKILL.md
+  - skills/health/SKILL.md
+  - skills/interactive/references/attended-session-rules.md
+  - skills/mode/SKILL.md
+  - skills/platforms/SKILL.md
+  - skills/platforms/references/github.md
+  - skills/platforms/references/gitlab.md
+  - skills/platforms/references/slack.md
+  - skills/platforms/references/x-twitter.md
+  - skills/prompts/SKILL.md
+  - skills/receiving-code-review/SKILL.md
+  - skills/requesting-code-review/SKILL.md
+  - skills/review/references/architecture-checks.md
+  - skills/review/references/colleague-review-flow.md
+  - skills/review/references/dashboard-changes.md
+  - skills/review/references/giving-review-investigation.md
+  - skills/review/references/merge-result-probe.md
+  - skills/review/references/new-test-shape-check.md
+  - skills/review/references/posting-review-comments.md
+  - skills/review/references/review-rounds.md
+  - skills/review/references/verdict-envelope.md
+  - skills/rules/RULES.md
+  - skills/rules/references/hold-the-line.md
+  - skills/rules/references/publishing-mode-doctrine.md
+  - skills/rules/references/worked-dispatch-examples.md
+  - skills/running-evals/SKILL.md
+  - skills/scanning-news/references/cron-fallback.md
+  - skills/scanning-news/references/fetch-prompts.md
+  - skills/scanning-news/references/slack-format.md
+  - skills/scanning-news/references/ticket-template.md
+  - skills/setup/SKILL.md
+  - skills/setup/references/agent-mode-and-mcp-config.md
+  - skills/setup/references/plugin-packaging.md
+  - skills/setup/references/recommended-automode-authorizations.md
+  - skills/ship/references/bot-authored-approval.md
+  - skills/ship/references/close-trailer-namespaces.md
+  - skills/ship/references/documentation-discipline.md
+  - skills/ship/references/documentation-trigger-check.md
+  - skills/ship/references/hook-opened-pr-ledger.md
+  - skills/ship/references/merge-and-history-mechanics.md
+  - skills/ship/references/pr-siblings-and-bundling.md
+  - skills/ship/references/review-gate-fsm.md
+  - skills/ship/references/stacked-delivery.md
+  - skills/ship/references/tidy-after-green.md
+  - skills/slack-formatting/SKILL.md
+  - skills/systematic-debugging/SKILL.md
+  - skills/test-driven-development/SKILL.md
+  - skills/triaging-issues/SKILL.md
+  - skills/verification-before-completion/SKILL.md
+  - skills/work-disposition/SKILL.md
+  - skills/workspace/references/database-import.md
+  - skills/workspace/references/extension-points.md
+  - skills/workspace/references/prerequisites.md
+  - skills/workspace/references/scripts-and-functions.md
+  - skills/workspace/references/troubleshooting.md
+  - skills/writing-docs/SKILL.md
+  - skills/writing-docs/references/page-contract.md
+  - skills/writing-docs/references/weekly-refresh.md
+  - skills/writing-plans/SKILL.md
+  - src/teatree/agents/coding_prompt.py
+  - src/teatree/agents/decision_brief.py
+  - src/teatree/agents/harness_registry.py
+  - src/teatree/agents/judge.py
+  - src/teatree/agents/prompt.py
+  - src/teatree/agents/review_verdict_brief.py
+  - src/teatree/agents/skill_bundle.py
+  - src/teatree/agents/skill_routing.py
+  - src/teatree/agents/stage_skill_prompt.py
+  - src/teatree/agents/testing_findings_brief.py
+  - src/teatree/core/gates/__init__.py
+  - src/teatree/core/gates/anti_vacuity_gate.py
+  - src/teatree/core/gates/architecture_precheck_gate.py
+  - src/teatree/core/gates/bulk_close_gate.py
+  - src/teatree/core/gates/clone_guard.py
+  - src/teatree/core/gates/closed_issue_dispatch_gate.py
+  - src/teatree/core/gates/command_runners.py
+  - src/teatree/core/gates/config_overwrite_guard.py
+  - src/teatree/core/gates/critic_gate.py
+  - src/teatree/core/gates/cron_loop_shell_gate.py
+  - src/teatree/core/gates/db_approval_gate.py
+  - src/teatree/core/gates/debt_delta_gate.py
+  - src/teatree/core/gates/design_critic_gate.py
+  - src/teatree/core/gates/directive_interpret_gate.py
+  - src/teatree/core/gates/dod_gate.py
+  - src/teatree/core/gates/e2e_mandatory_gate.py
+  - src/teatree/core/gates/e2e_repo_scope.py
+  - src/teatree/core/gates/fix_dod_gate.py
+  - src/teatree/core/gates/fold_preservation.py
+  - src/teatree/core/gates/forge_scan_index.py
+  - src/teatree/core/gates/gate_escape_request.py
+  - src/teatree/core/gates/gate_settings_tamper.py
+  - src/teatree/core/gates/git_checkouts.py
+  - src/teatree/core/gates/git_hooks_preflight.py
+  - src/teatree/core/gates/guard_rail_ratchet_gate.py
+  - src/teatree/core/gates/integration_review_gate.py
+  - src/teatree/core/gates/issue_coverage.py
+  - src/teatree/core/gates/live_post_gate.py
+  - src/teatree/core/gates/local_stack_gate.py
+  - src/teatree/core/gates/main_clone_env.py
+  - src/teatree/core/gates/main_clone_guard.py
+  - src/teatree/core/gates/merge_approval_gate.py
+  - src/teatree/core/gates/merge_critic_arm.py
+  - src/teatree/core/gates/merge_disclosure_gate.py
+  - src/teatree/core/gates/merge_disclosures.yaml
+  - src/teatree/core/gates/merge_evidence_gate.py
+  - src/teatree/core/gates/merge_guard.py
+  - src/teatree/core/gates/merge_item_waiver.py
+  - src/teatree/core/gates/merge_message_gate.py
+  - src/teatree/core/gates/merge_quality_gate.py
+  - src/teatree/core/gates/notion_write_roots.py
+  - src/teatree/core/gates/open_pr_teardown_gate.py
+  - src/teatree/core/gates/open_questions_gate.py
+  - src/teatree/core/gates/orphan_guard.py
+  - src/teatree/core/gates/owned_repo_guard.py
+  - src/teatree/core/gates/owner_merge_evidence.py
+  - src/teatree/core/gates/plan_currency_gate.py
+  - src/teatree/core/gates/plan_gate.py
+  - src/teatree/core/gates/pr_budget_forge.py
+  - src/teatree/core/gates/pr_budget_gate.py
+  - src/teatree/core/gates/pr_creation_refusal.py
+  - src/teatree/core/gates/privacy_gate.py
+  - src/teatree/core/gates/provision_admission_gate.py
+  - src/teatree/core/gates/reap_protection.py
+  - src/teatree/core/gates/review_context_gate.py
+  - src/teatree/core/gates/review_note_gate.py
+  - src/teatree/core/gates/review_recordability_gate.py
+  - src/teatree/core/gates/review_request_authorship.py
+  - src/teatree/core/gates/review_request_batch_gate.py
+  - src/teatree/core/gates/review_request_draft_gate.py
+  - src/teatree/core/gates/review_request_guard.py
+  - src/teatree/core/gates/review_request_state_gate.py
+  - src/teatree/core/gates/rubric_gate.py
+  - src/teatree/core/gates/schema_guard.py
+  - src/teatree/core/gates/shell_payloads.py
+  - src/teatree/core/gates/standing_grant_ask_gate.py
+  - src/teatree/core/gates/t3_master_gate.py
+  - src/teatree/core/gates/worktree_containment.py
+  - src/teatree/core/merge/factory_judgement.py
+  - src/teatree/core/push/judged_push.py
+  - src/teatree/utils/git_containment/judged_config.py

@@ -1,0 +1,483 @@
+# teatree pre-commit config: the one hook set of this repository. It keeps the portable quality gates:
+# formatting, lint, module boundaries, secrets.
+default_install_hook_types: [commit-msg, pre-commit, pre-merge-commit, pre-push]
+default_stages: [pre-commit, manual]
+fail_fast: false
+repos:
+  # Phase 0a - Safety: where a commit is made.
+  - repo: local
+    hooks:
+      - id: no-commit-on-merged-branch
+        name: Refuse commits on a branch whose remote is gone (merged PR)
+        language: system
+        entry: >-
+          bash -c 'b=$(git symbolic-ref -q --short HEAD) || exit 0;
+          [ "$(git for-each-ref --format="%(upstream:track)" "refs/heads/$b")" = "[gone]" ] || exit 0;
+          echo "teatree: remote tracking branch is gone (PR merged?). Push to a new branch or use --no-verify.";
+          exit 1'
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: refuse-main-clone-commit
+        name: Refuse commits in the main clone on a non-default branch (worktree-first)
+        language: system
+        entry: scripts/hooks/refuse-main-clone-commit.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: refuse-tracked-ignored-files
+        name: Refuse tracked files that a .gitignore rule matches
+        language: system
+        entry: scripts/hooks/refuse-tracked-ignored-files.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+  # Phase 0b - No UNRESOLVABLE name in the tree: a name imported from a module
+  # that does not export it is a NameError at runtime, not a style question. `--ignore all`
+  # plus an explicit `--error` list keeps this to that class; `--ignore unused-ignore-comment`
+  # stops the narrowing from reporting the `ty: ignore` directives it made unused.
+  # Whole-tree is 410 diagnostics; this subset is green, so widening it is a ratchet.
+  # The hook is handed the files of the run, never the directories: a commit checks its staged
+  # files (under 100 MiB measured) and `prek run --all-files`, which CI runs, checks the tree
+  # (about 1.2 GiB measured, more than a 3 GiB agent pod has to spare beside its agent).
+  - repo: local
+    hooks:
+      - id: no-unresolvable-names
+        name: the tree has no unresolvable imports/names
+        language: system
+        # ty resolves imports in the project env, and mutmut lives in the opt-in mutation group.
+        entry: >-
+          uv run --group mutation ty check
+          --ignore all --ignore unused-ignore-comment --ignore unused-type-ignore-comment
+          --error unresolved-import --error unresolved-reference
+          --output-format concise
+        files: ^(src|scripts|hooks)/.*\.py$
+        pass_filenames: true
+        # one process for an all-files run, so the tree is loaded once and not once per batch
+        require_serial: true
+        stages: [pre-commit, pre-merge-commit, manual]
+
+  # Phase 1 - Init
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: 8ff2449591c8de025b17661ba76d60237a1ae62b  # 0.12.1
+    hooks:
+      - id: uv-lock
+      - id: uv-sync
+        args: ["--locked"]
+
+  # Phase 2 - Formatters
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: fa93bc3224c614a0e9786d3e2d3d48edcca246eb  # v0.15.1
+    hooks:
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+        stages: [pre-commit]
+      - id: trailing-whitespace
+        stages: [pre-commit]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  # Phase 3 - Fast syntax
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=600]
+        stages: [pre-commit]
+        # The vendored dashboard JS is loaded at runtime through {% static %}, so it is tracked; the generated pages
+        # (the CLI reference is about 1 MB) are written by their hooks.
+        exclude: ^(src/teatree/dash/static/dash/js/.*\.min\.js|docs/generated/.*)$
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-toml
+      - id: check-yaml
+        # Kubernetes manifests hold several documents; each one is still parsed.
+        args: [--allow-multiple-documents]
+
+  # Phase 4 - Lint
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: fa93bc3224c614a0e9786d3e2d3d48edcca246eb  # v0.15.1
+    hooks:
+      - id: ruff-check
+        # The tests are held to names and imports alone, by the hook after this one: they quote long commands and
+        # messages as they stand and start programs by their name, which the full set reports some 500 times.
+        exclude: ^tests/
+        # `--fix` is deliberate: a commit should auto-fix. `--exit-non-zero-on-fix`
+        # is what stops the fixed version being committed SILENTLY — prek stashes the
+        # unstaged tree around the run, so a hook rewrite that passes lands a file the
+        # author never read. Failing here makes the author re-stage and see the diff.
+        # The complement is `fix = false` in pyproject.toml, which keeps a bare
+        # `ruff check <file>` (an agent merely INSPECTING) from rewriting anything;
+        # a named path on the command line overrides `extend-exclude`, so the config
+        # default is the only thing standing between an inspection and a rewrite.
+        args: [--fix, --exit-non-zero-on-fix]
+      - id: ruff-check
+        alias: ruff-check-tests
+        name: ruff check (tests, names and imports)
+        files: ^tests/
+        args: [--select, "F,I,E9", --fix, --exit-non-zero-on-fix]
+
+  # Phase 5 - Module boundaries. tach (tach.toml) holds the direct
+  # import edges of the packages and forbids cycles; import-linter (see
+  # [tool.importlinter] in pyproject.toml) holds the layering and the leaf-to-top rules,
+  # which are about indirect imports tach does not read. CI runs both in the `prek` job.
+  - repo: local
+    hooks:
+      - id: tach
+        name: tach (package import edges)
+        entry: uv run tach check
+        language: system
+        types: [python]
+        pass_filenames: false
+        always_run: true
+      - id: import-linter
+        name: import-linter (layering)
+        entry: uv run lint-imports
+        language: system
+        types: [python]
+        pass_filenames: false
+        always_run: true
+      - id: tach-modules-declared
+        name: every top-level teatree unit declared in tach.toml
+        entry: uv run python scripts/hooks/check_tach_modules_declared.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+  # Phase 6 - Secrets
+  #
+  # Local, not the upstream `gitleaks/gitleaks` hook, for two measured reasons.
+  # (1) That hook is `language: golang`, so a cold cache builds gitleaks from source
+  # against proxy.golang.org and depends on that proxy answering. `scripts/hooks/gitleaks.py`
+  # fetches the sha256-pinned prebuilt release instead, so the gate needs neither a Go
+  # toolchain nor the checksum-database round trip.
+  # (2) Its entry is `gitleaks git --staged`, which on a clean checkout scans the EMPTY
+  # staged set — inside a `prek run --all-files` CI job that is a gate over nothing.
+  # Staged-mode is the right scope for a COMMIT gate and no gate at all in CI, so the
+  # whole-tree scan of committed content belongs to a CI lane, and this hook keeps guarding the commit — including untracked and
+  # gitignored files a `dir` scan on a clean checkout can never see.
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged diff)
+        # Bare `python3`, not `uv run`: the bootstrap is stdlib-only on purpose, so the
+        # secret gate does not need the project venv to have been synced — and it cannot
+        # be taken out by the `uv`-not-on-PATH failure that a pyenv shim produces
+        # (exit 127, which reads like a tool error rather than a missing interpreter).
+        entry: python3 scripts/hooks/gitleaks.py git --config .gitleaks.toml --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+        always_run: true
+
+  # Phase 6a - Opaque-ID guard: forbids real-shaped Slack/forge ids (C0/D0/U0/A0/T0) in
+  # teatree.instance_packages.INSTANCE_DIRS. gitleaks does not cover them: they are internal
+  # references, not credentials.
+  - repo: local
+    hooks:
+      - id: no-overlay-leak
+        name: no opaque Slack/forge IDs in the instance packages
+        language: system
+        entry: uv run python scripts/hooks/check_no_instance_leak.py
+        files: '^src/teatree/'
+        pass_filenames: true
+
+  # Phase 7 - Project-specific
+  - repo: local
+    hooks:
+      - id: check-linear-migrations
+        name: django-linear-migrations (forked migration graph guard)
+        language: system
+        entry: uv run python scripts/hooks/check_linear_migrations.py
+        pass_filenames: false
+        files: ^src/teatree/.*/migrations/
+      - id: validate-skill-md
+        name: Validate SKILL.md frontmatter
+        language: system
+        entry: uv run python -m teatree.skill_support.schema
+        files: 'SKILL\.md$'
+        types: [markdown]
+      - id: validate-skill-refs
+        name: Validate agent skill references resolve
+        language: system
+        entry: uv run python -m teatree.skill_support.ref_validator
+        pass_filenames: false
+        files: '^(agents/.*\.md|skills/.*/SKILL\.md)$'
+      - id: update-readme-skills
+        name: Update the skills and loops catalogue
+        language: system
+        entry: uv run python scripts/hooks/update_readme_skills.py
+        pass_filenames: false
+        always_run: true
+      - id: generate-defaults-toml
+        name: Check defaults.toml against the settings declarations
+        language: system
+        entry: uv run python scripts/hooks/generate_defaults_toml.py
+        pass_filenames: false
+        files: ^src/teatree/config/(settings(_loop_owned|_loop_flags|_agent|_provisioning)?|registries|schema|declaration|declared_defaults|defaults_snapshot|setting_(help|groups|annotation|registries))\.py|^src/teatree/config/(defaults\.toml|declared_keys\.txt)$|^hooks/scripts/statusline\.sh$|^scripts/hooks/generate_defaults_toml\.py$
+      - id: version-sync
+        name: Version sync (plugin.json == pyproject.toml == apm.yml)
+        language: system
+        entry: uv run python scripts/hooks/check_version_sync.py
+        pass_filenames: false
+        always_run: true
+      - id: snapshot-baseline-gate
+        name: A staged visual baseline needs a recorded attestation
+        language: system
+        entry: uv run python scripts/hooks/check_snapshot_baseline.py
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: pr-body-stray
+        name: Refuse a staged PR/MR body scratch file (belongs in a temp file, never the repo)
+        language: system
+        entry: uv run python scripts/hooks/check_pr_body_stray.py
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+  # Phase 7a - Generated docs: each generator rewrites and stages its pages when its sources change; its drift
+  # check judges the staged pages at the commit-message stage. FACTORY_GENERATED_DOCS_NO_STAGE turns staging off.
+  - repo: local
+    hooks:
+      - id: generate-fsm-diagrams
+        name: Generate the FSM lifecycle diagrams from the models
+        language: system
+        entry: uv run python scripts/hooks/generate_fsm_diagrams.py
+        pass_filenames: false
+        files: ^(src/teatree/core/(models/(worktree|pull_request|ticket)\.py|diagrams\.py)|scripts/hooks/fsm_diagram_specs\.py)$
+      - id: fsm-diagrams-sync
+        name: FSM lifecycle diagrams in sync with their models
+        language: system
+        entry: uv run python scripts/hooks/check_fsm_diagrams_sync.py
+        pass_filenames: false
+        always_run: true
+        stages: [commit-msg]
+      - id: generate-antipattern-catalog
+        name: Generate the anti-pattern catalog page
+        language: system
+        entry: uv run python scripts/hooks/generate_antipattern_catalog.py
+        pass_filenames: false
+        files: ^(src/teatree/quality/antipatterns\.yaml|scripts/hooks/generate_antipattern_catalog\.py)$
+      - id: antipattern-catalog-sync
+        name: Anti-pattern catalog page in sync with antipatterns.yaml
+        language: system
+        entry: uv run python scripts/hooks/check_antipattern_catalog_sync.py
+        pass_filenames: false
+        always_run: true
+        stages: [commit-msg]
+      - id: generate-doc-inventories
+        name: Generate the source-derived documentation inventories
+        language: system
+        entry: uv run python scripts/hooks/generate_doc_inventories.py
+        pass_filenames: false
+        files: ^(src/teatree/|scripts/hooks/|agents/|hooks/|skills/|docs/|README\.md|AGENTS\.md|pyproject\.toml|tach\.toml)
+      - id: doc-inventories-sync
+        name: Source inventories match the staged documentation
+        language: system
+        entry: uv run python scripts/hooks/check_doc_inventories_sync.py
+        pass_filenames: false
+        always_run: true
+        stages: [commit-msg]
+      - id: generate-cli-reference
+        name: Generate the CLI reference page from the command tree
+        language: system
+        entry: uv run python scripts/hooks/generate_cli_reference.py
+        pass_filenames: false
+        files: ^(src/teatree/(cli/|cli_reference\.py|[^/]+/management/commands/)|scripts/hooks/generate_cli_reference\.py)
+      - id: cli-reference-sync
+        name: CLI reference page in sync with the command tree
+        language: system
+        entry: uv run python scripts/hooks/check_cli_reference_sync.py
+        pass_filenames: false
+        always_run: true
+        stages: [commit-msg]
+      - id: generate-cli-output-snapshot
+        name: Generate the representative CLI output page from the CLI
+        language: system
+        entry: uv run python scripts/hooks/generate_cli_output_snapshot.py
+        pass_filenames: false
+        files: ^(src/teatree/cli/|scripts/hooks/generate_cli_output_snapshot\.py)
+      - id: generate-management-commands-doc
+        name: Generate the management-commands page from the command registry
+        language: system
+        entry: uv run python scripts/hooks/generate_management_commands_doc.py
+        pass_filenames: false
+        files: ^(src/teatree/([^/]+/management/commands/|core/management/commands_doc\.py)|scripts/hooks/generate_management_commands_doc\.py)
+      - id: dependency-graph
+        name: Draw the tach module graph into docs/dependency-graph.md
+        language: system
+        entry: uv run python scripts/hooks/update_dependency_graph.py
+        pass_filenames: false
+        files: ^(tach\.toml|scripts/hooks/update_dependency_graph\.py)$
+
+  # Phase 7b - Commit-message stage: the gates that judge the whole staged change once its message exists.
+  - repo: local
+    hooks:
+      - id: quality-gates
+        name: Detect quality gate relaxations
+        language: system
+        entry: uv run python scripts/hooks/check_quality_gates.py
+        pass_filenames: false
+        always_run: true
+        stages: [commit-msg]
+      - id: module-health
+        name: Enforce module health (LOC, OOP, typed data)
+        language: system
+        entry: uv run python scripts/hooks/check_module_health.py
+        pass_filenames: false
+        always_run: true
+        stages: [commit-msg]
+      - id: blueprint-sync
+        name: Check BLUEPRINT.md updated with source changes
+        language: system
+        entry: uv run python scripts/hooks/check_blueprint_sync.py
+        always_run: true
+        stages: [commit-msg]
+      - id: blueprint-invariant-numbering
+        name: BLUEPRINT.md invariants are a gapless 1..N
+        language: system
+        entry: uv run python scripts/hooks/check_blueprint_invariant_numbering.py
+        pass_filenames: false
+        always_run: true
+        stages: [commit-msg]
+
+  # Phase 7c - Manual stage: reports and slow checks, run on demand (`prek run --hook-stage manual <id>`).
+  # CI runs test-shape and test-path-mirror as jobs of their own and the dependency audit and SBOM in theirs.
+  - repo: local
+    hooks:
+      - id: check-antipatterns
+        name: Greppable anti-patterns in the staged diff (non-gating)
+        language: system
+        entry: uv run python scripts/hooks/check_antipatterns.py
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+      - id: test-shape
+        name: Test-shape report (near-duplicate tests, ratio regression; advisory)
+        language: system
+        entry: uv run python scripts/hooks/check_test_shape.py
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+      - id: test-path-mirror
+        name: Test-path-mirror ratchet (test files mirror src/teatree/<pkg>/...)
+        language: system
+        entry: uv run python scripts/hooks/check_test_path_mirror.py
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+      - id: broad-except-must-observe
+        name: Broad-except must log or raise (warn-first)
+        language: system
+        entry: uv run python scripts/hooks/check_broad_except.py
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+      # The id stays `uv-audit`; the tool is pip-audit, the same invocation scripts/ci/audit_canary.py mirrors.
+      - id: uv-audit
+        name: pip audit
+        language: system
+        entry: bash -c 'uv export --format requirements-txt --no-emit-project --no-emit-workspace --no-header --quiet > requirements.audit.txt && uvx pip-audit --strict --vulnerability-service osv --disable-pip -r requirements.audit.txt; rc=$?; rm -f requirements.audit.txt; exit $rc'
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock)$
+        stages: [manual]
+      - id: cyclonedx-sbom
+        name: Generate CycloneDX SBOM
+        language: system
+        entry: scripts/hooks/generate_sbom.sh
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock)$
+        stages: [manual]
+
+  # Phase 9 - Quality ratchets: root cause over workaround, no silently-disabled test.
+  - repo: local
+    hooks:
+      - id: gate-relaxation
+        name: Anti-relaxation gate (a new suppression needs a stated reason)
+        language: system
+        entry: uv run python scripts/hooks/check_gate_relaxation.py
+        pass_filenames: false
+        always_run: true
+      - id: no-silent-skip
+        name: Ban unconditionally-disabled tests (skip / skipif(True))
+        language: system
+        entry: uv run python scripts/hooks/check_no_silent_skip.py
+        pass_filenames: false
+        always_run: true
+      # `pass_filenames: false` + `always_run: true` for the same reason as the two
+      # above: the hook reads its OWN staged diff, so a `files:` selection would
+      # hand it a filtered list it never consults and, when nothing matched, skip
+      # it entirely — the shape that left it selecting zero files.
+      - id: skill-prose-ban
+        name: Ban new imperative rules in skill MD without companion code
+        language: system
+        entry: uv run python scripts/hooks/check_skill_prose.py
+        pass_filenames: false
+        always_run: true
+
+  # The blocking ast-grep rules (.ast-grep/blocking), run with the pinned engine over the tree.
+  # `files:` only decides WHEN it runs; the script scans the whole tree itself.
+  - repo: local
+    hooks:
+      - id: ast-grep-rules
+        name: The blocking ast-grep rules find nothing in the tree
+        language: system
+        entry: uv run python scripts/hooks/check_ast_grep_rules.py
+        files: '^(src|scripts|\.ast-grep)/'
+        pass_filenames: false
+
+  - repo: https://github.com/souliane/skills
+    rev: b2e6a72374459525e9a2abc7c81d797140e09acb  # ac-ui 1.0.0
+    hooks:
+      - id: ac-ui-check
+        args: [--brand, src/teatree/dash/static/dash/css/brand.css]
+        files: ^src/teatree/(dash/.*\.(css|html)|templates/admin/.*\.html)$
+        verbose: true
+
+  # Phase 10 - Commit-msg (conventional commit types)
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: 37b5f04f364960e8e7b361d0dbaaf8f28ec06392  # v4.2.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args:
+          - --verbose
+          - build
+          - chore
+          - ci
+          - docs
+          - feat
+          - fix
+          - perf
+          - refactor
+          - revert
+          - style
+          - test
+
+  # Phase 11 - Pre-push. This repo declares its own push stage: `prek install` only writes a
+  # `.git/hooks/<type>` for a type named in `default_install_hook_types`.
+  #
+  # The push guard reads refs from the PRE_COMMIT_* env vars prek sets: prek consumes the
+  # pre-push stdin, so a hook that reads refs with a bare `while read` would pass every push.
+  - repo: local
+    hooks:
+      - id: refuse-push-to-foreign-mr
+        name: Refuse pushing to a branch that backs a teammate's open MR
+        language: system
+        entry: scripts/hooks/refuse-push-to-foreign-mr.sh
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      - id: mutant-table-check
+        name: Advise on added tests the mutant table lists or has not measured
+        language: system
+        entry: uv run python manage.py mutant_table check
+        pass_filenames: false
+        always_run: true
+        # prek prints a passing hook's output only when verbose, and this advisory always exits 0.
+        verbose: true
+        stages: [manual]
