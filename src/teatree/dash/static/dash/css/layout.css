@@ -1,0 +1,203 @@
+/*
+ * TeaTree's own layout: where things sit on a page, and the few parts ac-ui has no component for (marked ac-ui-local).
+ * Components and their look come from ac-ui; colours and fonts are set in brand.css. docs/dashboard.md says how a
+ * page is put together.
+ */
+
+/* ------------------------------------------------------------ rhythm */
+
+/* What follows something in a section keeps one distance from it. */
+.ac-section > * + *,
+.ac-poll > * + *,
+.dash-flow > * + * { margin-top: 1rem; }
+.ac-section > * + .ac-section,
+.ac-poll > * + .ac-section,
+.dash-flow > * + .ac-section { margin-top: 2.25rem; }
+
+/* A group of parts under each other, and one beside each other that wraps. */
+.dash-stack { display: grid; align-content: start; gap: 1rem; }
+.dash-through { display: contents; }
+.dash-plain-list { display: grid; gap: 0.25rem; padding-inline-start: 1.25rem; list-style: disc; overflow-wrap: anywhere; }
+.dash-numbered { list-style: decimal; }
+.dash-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+
+/* The tree of the logo needs this height to be read as one. */
+header a > img { height: 2rem; }
+
+/* The way in: the whole logo on its own white, and one button per account a person can use. */
+.dash-sign-in { display: grid; justify-items: center; gap: 1.5rem; max-width: 24rem; margin: 6dvh auto 0; }
+.dash-sign-in img { width: min(16rem, 70vw); height: auto; border-radius: var(--ui-radius); }
+.dash-sign-in > div { display: grid; gap: 0.75rem; width: 100%; text-align: center; }
+
+/* A list of places is no prose: its links are not underlined. A phone shows a long one in a window of its own. */
+main nav li > a { color: inherit; text-decoration: none; }
+@media (max-width: 47.99rem) { main nav[aria-label="Settings sections"] { max-height: 15rem; overflow-y: auto; } }
+#settings-group { margin-top: 0; }
+
+/* A dialog lies over the page: it keeps no distance from the part before it. */
+main > dialog { margin: 0; }
+
+/* The board uses a wide screen: its five columns stand side by side. */
+:root:has(main .ac-board) { --ui-content: 90rem; }
+
+/* What only someone who looks closer needs: folded, one line, below the rest. */
+.dash-details > summary { width: fit-content; padding-block: 0.25rem; cursor: pointer; color: var(--ui-ink-muted); font-size: 0.875rem; }
+@media (pointer: coarse) { .dash-details > summary { padding-block: 0.625rem; } }
+.dash-details[open] > summary { margin-bottom: 0.5rem; }
+
+/* ----------------------------------------------- the pages of a place */
+
+/* ac-ui-local: section-nav */
+.dash-places { margin-bottom: 1.25rem; }
+.dash-places ul { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0; padding: 0; list-style: none; }
+.dash-places a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-surface);
+  color: var(--ui-ink-muted);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+.dash-places a:hover { color: var(--ui-ink); }
+.dash-places a[aria-current="page"] { border-color: var(--ui-highlight); color: var(--ui-ink); font-weight: 600; }
+@media (pointer: coarse) { .dash-places a { min-height: var(--ui-touch); } }
+
+/* --------------------------------------------------- rows of a list */
+
+/* ac-ui-local: row-list */
+.dash-list { padding: 0; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-surface); list-style: none; }
+.dash-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding: 0.875rem 1rem; }
+.dash-list > li + li { border-top: 1px solid var(--ui-line); }
+.dash-list > li > .dash-details { flex: 1 0 100%; }
+.dash-list-main { flex: 1 1 16rem; }
+.dash-ticket { overflow-wrap: anywhere; }
+.dash-ticket a { font-weight: 600; text-decoration: none; }
+.dash-ticket a:hover { text-decoration: underline; }
+.dash-facts { display: grid; gap: 0.5rem 2rem; font-size: 0.875rem; }
+.dash-facts dt { color: var(--ui-ink-muted); }
+.dash-facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 40rem) { .dash-facts { grid-template-columns: repeat(auto-fit, minmax(10rem, max-content)); } }
+
+/* A loop's row is its fold: what it is, whether it is on and when it runs are in the head, all else opens. */
+.dash-list.dash-loops > li { display: block; padding: 0; }
+.dash-loop > summary { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 0.75rem; padding: 0.5rem 1rem; cursor: pointer; list-style: none; }
+.dash-loop > summary::-webkit-details-marker { display: none; }
+.dash-loop > summary:hover, .dash-loop[open] > summary { background: var(--ui-surface-2); }
+.dash-loop > div { padding: 0.875rem 1rem 1.25rem; }
+.dash-loop form { max-width: 24rem; }
+.dash-loop-name { font-weight: 600; }
+.dash-loop-does, .dash-loop-times { grid-column: 1 / -1; font-size: 0.875rem; line-height: 1.4; }
+.dash-loop-times { display: flex; flex-wrap: wrap; gap: 0 0.875rem; color: var(--ui-ink-muted); font-size: 0.8125rem; }
+@media (min-width: 60rem) {
+  .dash-loop > summary { grid-template-columns: 14rem 1fr 21rem 9rem; column-gap: 1.5rem; padding-block: 0.625rem; }
+  .dash-loop-does { grid-column: 2; grid-row: 1; }
+  .dash-loop-times { grid-column: 3; grid-row: 1; }
+  .dash-loop-times > span:first-child { flex: 1 0 100%; color: var(--ui-ink); }
+  .dash-loop-state { grid-column: 4; justify-self: end; }
+}
+
+/* A setting: what it does on the left, its field on the right; one under the other where that gets narrow. */
+.dash-list-main > .dash-note + .dash-note { margin-top: 0.25rem; }
+.dash-setting-value { display: grid; flex: 0 1 18rem; gap: 0.5rem; }
+.dash-setting-value .ac-field { margin: 0; }
+@media (max-width: 47.99rem) { .dash-setting-value { flex: 1 0 100%; } }
+
+/* ------------------------------------------------ the ticket's panel */
+
+.dash-drawer-title { margin-bottom: 0.625rem; font-size: 1.25rem; font-weight: 600; overflow-wrap: anywhere; }
+.dash-tries { display: grid; flex: 1 0 100%; gap: 0.75rem; padding: 0; list-style: none; }
+.dash-tries > li { display: grid; gap: 0.5rem; overflow-wrap: anywhere; }
+/* ac-ui-local: step-list */
+.dash-steps { display: grid; gap: 0.75rem; padding: 0; list-style: none; }
+.dash-steps > li { display: grid; grid-template-columns: 6.5rem 1fr; align-items: baseline; gap: 0.125rem 0.75rem; }
+.dash-steps > li > :nth-child(3) { grid-column: 2; }
+
+/* ------------------------------------------- a question to a person */
+
+/* ac-ui-local: question-card */
+.dash-question { display: grid; gap: 1.25rem 2.5rem; padding: 1.25rem; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-surface); }
+.dash-question h2 { margin-block: 0.25rem 0; font-size: 1.25rem; font-weight: 600; }
+.dash-question h3 { font-size: 0.875rem; font-weight: 600; }
+.dash-question ul { padding-inline-start: 1.25rem; list-style: disc; }
+.dash-question blockquote { padding-inline-start: 0.875rem; border-inline-start: 3px solid var(--ui-line); }
+.dash-question-said, .dash-question-answer, .dash-choices { display: grid; align-content: start; gap: 0.875rem; }
+.dash-choices > div { display: grid; gap: 0.375rem; }
+.dash-note { color: var(--ui-ink-muted); font-size: 0.875rem; }
+@media (min-width: 60rem) { .dash-question { grid-template-columns: minmax(0, 1fr) 20rem; padding: 1.5rem; } }
+
+/* ---------------------------------------------------------- the chat */
+
+/* ac-ui-local: chat */
+.dash-chat { border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-surface); overflow: hidden; }
+.dash-chat-list { display: grid; align-content: start; }
+.dash-chat-new { padding: 0.75rem; border-bottom: 1px solid var(--ui-line); }
+.dash-chat-threads { margin: 0; padding: 0; list-style: none; }
+.dash-chat-threads li + li { border-top: 1px solid var(--ui-line); }
+.dash-chat-threads a { display: grid; gap: 0.125rem; padding: 0.75rem 1rem; color: inherit; text-decoration: none; }
+.dash-chat-threads a:hover { background: var(--ui-surface-2); }
+.dash-chat-threads strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.dash-chat-meta { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--ui-ink-muted); font-size: 0.875rem; }
+.dash-chat-older { padding: 0.75rem 1rem; border-top: 1px solid var(--ui-line); }
+
+.dash-chat-pane { display: grid; grid-template-rows: auto 1fr auto; }
+.dash-chat-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--ui-line); }
+.dash-chat-back { flex: none; }
+.dash-chat-head h3 { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+/* Laid out from its end, so it opens on the newest message; the list inside keeps the order it is read in. */
+.dash-chat-scroll { display: flex; flex-direction: column-reverse; min-height: 14rem; max-height: 60dvh; overflow-y: auto; }
+.dash-chat-log { display: grid; gap: 0.75rem; margin: 0 0 auto; padding: 1rem; list-style: none; }
+.dash-bubble { justify-self: start; max-width: min(38rem, 88%); }
+.dash-bubble-meta { display: flex; gap: 0.5rem; margin-bottom: 0.25rem; padding-inline: 0.25rem; color: var(--ui-ink-muted); font-size: 0.8125rem; }
+.dash-bubble-meta strong { color: var(--ui-ink); font-weight: 600; }
+.dash-bubble-text { padding: 0.625rem 0.875rem; border-radius: 1rem; border-start-start-radius: 0.25rem; background: var(--ui-surface-2); overflow-wrap: anywhere; }
+.dash-bubble-mine { justify-self: end; }
+.dash-bubble-mine .dash-bubble-meta { justify-content: flex-end; }
+.dash-bubble-mine .dash-bubble-text { border-radius: 1rem; border-start-end-radius: 0.25rem; background: var(--ui-accent); color: var(--ui-on-accent); }
+.dash-bubble-mine .dash-bubble-text a { color: inherit; }
+.dash-chat-waits { padding-inline: 0.25rem; color: var(--ui-ink-muted); font-size: 0.875rem; }
+.dash-chat-write { display: flex; align-items: flex-end; gap: 0.75rem; padding: 0.75rem 1rem; border-top: 1px solid var(--ui-line); }
+.dash-chat-input {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+  max-height: 12rem;
+  padding: 0.5625rem 0.875rem;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-canvas);
+  color: var(--ui-ink);
+  font-size: 1rem;
+  field-sizing: content;
+  resize: none;
+}
+
+@media (min-width: 48rem) {
+  .dash-chat { display: grid; grid-template-columns: minmax(15rem, 20rem) 1fr; height: min(36rem, 75dvh); }
+  .dash-chat-threads a[aria-current="true"] { background: var(--ui-surface-2); box-shadow: inset 3px 0 0 var(--ui-highlight); }
+  .dash-chat-list { border-inline-end: 1px solid var(--ui-line); overflow-y: auto; }
+  .dash-chat-pane { min-height: 0; }
+  .dash-chat-scroll { min-height: 0; max-height: none; }
+  .dash-chat-back { display: none; }
+}
+/* A phone shows the list or the conversation that was opened, never both. */
+@media (max-width: 47.99rem) {
+  .dash-chat[data-chosen="yes"] .dash-chat-list, .dash-chat[data-chosen="no"] .dash-chat-pane { display: none; }
+}
+
+/* ac-ui-local: transcript */
+.dash-transcript { padding: 0; }
+.dash-transcript .dash-bubble-text { border: 1px solid var(--ui-line); background: var(--ui-surface); }
+
+/* ------------------------------------------------------- written text */
+
+/* Text a person or an agent wrote: paragraphs, lists, code and links. */
+.dash-text { overflow-wrap: anywhere; }
+.dash-text > * + * { margin-top: 0.5rem; }
+.dash-text ul { margin-bottom: 0; padding-inline-start: 1.25rem; list-style: disc; }
+.dash-text li + li { margin-top: 0.25rem; }
+.dash-text code { font-family: var(--ui-font-mono); font-size: 0.875em; }
+.dash-text :not(pre) > code { padding: 0.0625rem 0.3125rem; border-radius: 0.25rem; background: color-mix(in oklab, currentcolor 10%, transparent); }
+.dash-text pre { padding: 0.625rem 0.75rem; border-radius: var(--ui-radius); background: color-mix(in oklab, currentcolor 8%, transparent); overflow-x: auto; }

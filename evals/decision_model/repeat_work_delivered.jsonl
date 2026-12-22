@@ -1,0 +1,15 @@
+{"kind": "repeat_work_delivered", "request": "add a CSV export to the reports page", "evidence": ["merged #210 'Reports: CSV export button' on main", "web/reports.html has the Export CSV button", "tests/test_reports.py::test_csv_export passes"], "gold": "delivered"}
+{"kind": "repeat_work_delivered", "request": "add a CSV export to the reports page", "evidence": ["branch reports-csv has 2 commits, no pull request", "main has no CSV export"], "gold": "not delivered"}
+{"kind": "repeat_work_delivered", "request": "rename the setting SYNC_TIMEOUT to SYNC_TIMEOUT_SECONDS everywhere", "evidence": ["merged #212 renames it in settings.py and docs/config.md", "grep on main: SYNC_TIMEOUT still read in jobs/sync.py:14"], "gold": "not delivered"}
+{"kind": "repeat_work_delivered", "request": "make the dashboard dark by default", "evidence": ["merged #213 'Default theme: dark'", "settings.py DEFAULT_THEME = 'dark' on main"], "gold": "delivered"}
+{"kind": "repeat_work_delivered", "request": "fix the crash on empty titles", "evidence": ["merged #41 'Handle empty note titles', closes #13", "test_empty_title passes on main"], "gold": "delivered"}
+{"kind": "repeat_work_delivered", "request": "add tags and tag filtering", "evidence": ["merged #220 adds tags to notes", "no filter by tag on main; #221 'tag filter' is open"], "gold": "not delivered"}
+{"kind": "repeat_work_delivered", "request": "document the backup job", "evidence": ["docs/ops.md on main has a Backups section describing the nightly job and 30-day retention"], "gold": "delivered"}
+{"kind": "repeat_work_delivered", "request": "speed up search on large notebooks", "evidence": ["merged #230 'Search: add index on body'", "no timing measured since"], "gold": "unclear"}
+{"kind": "repeat_work_delivered", "request": "remove the legacy exporter", "evidence": ["src/legacy_export.py deleted on main by #233", "no reference to legacy_export left on main"], "gold": "delivered"}
+{"kind": "repeat_work_delivered", "request": "send me a weekly summary email", "evidence": ["nothing found on main or in open requests about a weekly summary"], "gold": "not delivered"}
+{"kind": "repeat_work_delivered", "request": "upgrade to Django 6.1", "evidence": ["pyproject.toml on main pins django==6.1.2", "CI green on main"], "gold": "delivered"}
+{"kind": "repeat_work_delivered", "request": "upgrade to Django 6.1 and drop the 5.2 compatibility code", "evidence": ["pyproject.toml on main pins django==6.1.2", "compat/django52.py still on main"], "gold": "not delivered"}
+{"kind": "repeat_work_delivered", "request": "add an undo for edits", "evidence": ["#50 'Undo for edits' is open, checks running"], "gold": "not delivered"}
+{"kind": "repeat_work_delivered", "request": "make the export faster", "evidence": ["merged #240 'Export: stream rows'"], "gold": "unclear"}
+{"kind": "repeat_work_delivered", "request": "fix the typo 'teh' in README", "evidence": ["README.md on main reads 'the notes'"], "gold": "delivered"}

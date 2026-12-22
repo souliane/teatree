@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TeaTree · Pull requests</title>
+  <link rel="icon" href="/static/dash/favicon.png">
+  <link rel="manifest" href="/static/dash/manifest.json">
+  <link rel="apple-touch-icon" href="/static/dash/icon-180.png">
+  <meta name="theme-color" content="#0f5c66">
+
+  <link rel="stylesheet" href="/ac-ui/1.0.1/ac_ui/ac-ui.css?v=f41580d8"><script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script><meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"400","swap":true,"error":false},{"code":"422","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true}]}'><script src="/ac-ui/1.0.1/ac_ui/vendor/htmx-2.0.11.min.js?v=d6fdc75f" defer></script><script src="/ac-ui/1.0.1/ac_ui/vendor/idiomorph-ext-0.8.0.min.js?v=5811b9a7" defer></script><script type="module" src="/ac-ui/1.0.1/ac_ui/ac-ui.js?v=5c3b7017"></script>
+  <link rel="stylesheet" href="/static/dash/css/brand.css">
+  <link rel="stylesheet" href="/static/dash/css/layout.css">
+  <script src="/static/dash/js/mermaid-11.min.js" defer></script>
+
+</head>
+<body hx-headers='{"X-CSRFToken": "CSRF"}' hx-ext="morph">
+<a class="ac-skip" href="#main">Skip to content</a>
+<header class="ac-top">
+  <div class="ac-top-inner">
+    <a class="ac-brand" href="/"><img class="ac-brand-mark" src="/static/dash/mark.png" alt="">TeaTree</a>
+    <nav class="ac-nav ac-nav-docked" aria-label="Main" data-scroll>
+      <ul class="menu menu-horizontal"><li><a href="/dash/inbox/">Inbox</a></li><li><a href="/dash/board/" class="menu-active" aria-current="page">Board</a></li><li><a href="/dash/live/">Live</a></li><li><a href="/dash/health/">Health</a></li><li><a href="/dash/loops/">More</a></li></ul>
+    </nav>
+    <div class="ac-top-end">
+      <span class="ac-user" title="dash-snapshot">dash-snapshot</span>
+
+      <form class="ac-sign-out" method="post" action="/admin/logout/"><input type="hidden" name="csrfmiddlewaretoken" value="CSRF"><button class="btn btn-ghost btn-sm" type="submit">Sign out</button></form>
+      <button type="button" class="btn btn-ghost btn-sm" data-ui-theme-toggle>Theme: <span data-ui-theme-label>Auto</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="ac-main" tabindex="-1">
+<nav class="dash-places" data-ui-local="section-nav" aria-label="Board pages"><ul><li><a href="/dash/board/" aria-current="page">Pull requests</a></li><li><a href="/dash/board/lifecycle/">Tickets</a></li></ul></nav>
+
+  <div class="ac-poll" id="pr-board" hx-get="/dash/board/prs/" hx-trigger="every 4s" hx-swap="morph:innerHTML" hx-sync="this:drop"><header class="ac-page-head">
+  <div class="ac-page-head-text"><h1>No open pull request</h1></div>
+  <div class="ac-actions"><nav class="join ac-walker" data-ui-walker aria-label="Pull requests that need you" hidden><button class="btn btn-sm join-item" type="button" data-ui-walker-step="-1">Previous</button><span class="join-item ac-walker-position" data-ui-walker-position aria-live="polite"></span><button class="btn btn-sm join-item" type="button" data-ui-walker-step="1">Next</button></nav></div>
+</header>
+<div data-component="finding_row" data-object="finding" data-variant="notice"><div class="alert alert-soft alert-warning ac-notice" role="status"><span class="ac-glyph" aria-hidden="true">!</span><div class="ac-notice-body">GitHub or GitLab was not asked yet. These are the pull requests TeaTree opened itself.</div></div></div>
+
+<div class="ac-board" role="region" aria-label="Open pull requests by who acts next" tabindex="0" data-scroll>
+  <section class="ac-board-col" aria-labelledby="col-needs-you" data-test="pr-group" data-pr-group="Needs you"><h3 class="ac-board-title" id="col-needs-you">Needs you<span class="badge badge-sm badge-neutral ac-count-badge">0<span class="sr-only"> items</span></span></h3><div class="ac-board-cards"><p class="ac-muted">None</p></div></section><section class="ac-board-col" aria-labelledby="col-waiting-on-colleagues" data-test="pr-group" data-pr-group="Waiting on colleagues"><h3 class="ac-board-title" id="col-waiting-on-colleagues">Waiting on colleagues<span class="badge badge-sm badge-neutral ac-count-badge">0<span class="sr-only"> items</span></span></h3><div class="ac-board-cards"><p class="ac-muted">None</p></div></section><section class="ac-board-col" aria-labelledby="col-factory-working" data-test="pr-group" data-pr-group="Factory working"><h3 class="ac-board-title" id="col-factory-working">Factory working<span class="badge badge-sm badge-neutral ac-count-badge">0<span class="sr-only"> items</span></span></h3><div class="ac-board-cards"><p class="ac-muted">None</p></div></section><section class="ac-board-col" aria-labelledby="col-ready-to-merge-or-merging" data-test="pr-group" data-pr-group="Ready to merge or merging"><h3 class="ac-board-title" id="col-ready-to-merge-or-merging">Ready to merge or merging<span class="badge badge-sm badge-neutral ac-count-badge">0<span class="sr-only"> items</span></span></h3><div class="ac-board-cards"><p class="ac-muted">None</p></div></section><section class="ac-board-col" aria-labelledby="col-blocked" data-test="pr-group" data-pr-group="Blocked"><h3 class="ac-board-title" id="col-blocked">Blocked<span class="badge badge-sm badge-neutral ac-count-badge">0<span class="sr-only"> items</span></span></h3><div class="ac-board-cards"><p class="ac-muted">None</p></div></section>
+</div>
+</div>
+  <section class="ac-section" id="factory-speed" aria-labelledby="factory-speed-title">
+  <h2 class="ac-section-title" id="factory-speed-title">How fast it goes</h2>
+
+<div data-component="mr" data-object="mr" data-variant="speed">
+
+    <p>Once a pull request is merged, this says how long the work took and what it waited for.</p>
+
+</div>
+
+
+</section>
+  <dialog id="ticket-panel" class="modal modal-end ac-side-panel" aria-labelledby="ticket-panel-title" data-ui-panel data-test="ticket-panel">
+  <div class="modal-box">
+    <div class="ac-dialog-head"><h2 id="ticket-panel-title">Ticket</h2><form method="dialog"><button class="btn btn-ghost btn-sm" aria-label="Close">&times;</button></form></div>
+    <div id="drawer" data-ui-panel-target></div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button tabindex="-1">Close</button></form>
+</dialog>
+
+</main>
+<nav class="dock ac-dock" aria-label="Main"><a href="/dash/inbox/"><span class="dock-label">Inbox</span></a><a href="/dash/board/" class="dock-active" aria-current="page"><span class="dock-label">Board</span></a><a href="/dash/live/"><span class="dock-label">Live</span></a><a href="/dash/health/"><span class="dock-label">Health</span></a><a href="/dash/loops/"><span class="dock-label">More</span></a></nav>
+</body>
+</html>

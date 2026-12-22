@@ -1,0 +1,9 @@
+{% load ac_ui dash_format %}{% if control.off_grid %}
+  <div>{% ac_notice tone="warn" %}These intervals are not whole minutes, so the loops run a little later than they say: {% for name, seconds in control.off_grid %}{{ name|loop_title }} ({{ seconds }}s){% if not forloop.last %}, {% endif %}{% endfor %}.{% endac_notice %}</div>
+{% endif %}
+{% for heading, rows in control.groups %}{% ac_section heading id="loops-"|add:heading %}
+  <ul class="dash-list dash-loops" data-ui-local="row-list">{% for row in rows %}{% include "dash/components/loop_row.html" with variant="full" step=control.cadence_step_seconds %}{% endfor %}</ul>
+{% endac_section %}{% empty %}{% ac_empty_state "There is no loop yet" text="Run t3 setup: it brings the loops TeaTree ships with." %}{% endfor %}
+<details class="dash-details" id="infra-slots"><summary>Jobs of the worker itself</summary>
+  {% ac_table "Job|Works now|Seconds between two runs|Last run|Next run" primary_column="Job" numeric_columns="Seconds between two runs" empty="The worker does not run." %}{% for row in control.infra_slots %}{% include "dash/components/loop_row.html" with variant="slot" %}{% endfor %}{% endac_table %}
+</details>

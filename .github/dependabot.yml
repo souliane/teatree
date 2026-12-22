@@ -1,0 +1,45 @@
+version: 2
+updates:
+  # The uv ecosystem reads pyproject.toml and uv.lock, so a release the declared range already admits (a security fix
+  # included) is proposed as a lockfile-only bump. The cooldown matches `exclude-newer` in pyproject.toml.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      python-deps:
+        patterns:
+          - "*"
+    # The uv updater rewrites a pyproject bound itself, so each held dependency carries an ignore that starts exactly
+    # where its bound stops: releases the bound admits are still proposed. Lift a hold by deleting its ignore and
+    # widening the bound in one commit; tests/test_dependabot_ecosystem.py derives each range from the bound.
+    ignore:
+      - dependency-name: "click"
+        versions: [">=8.5"]
+      # Held until the django-typer 4 migration: 4.1 needs typer 0.27, which vendors click.
+      - dependency-name: "django-typer"
+        versions: [">=4"]
+      # Held until the django-typer 4 migration: django-typer 3.9 needs typer<0.26.
+      - dependency-name: "typer"
+        versions: [">=0.26"]
+      # Moves together with the ruff-pre-commit hook revision in .pre-commit-config.yaml.
+      - dependency-name: "ruff"
+        versions: [">0.15.1"]
+      # Held until ty accepts nested Meta overrides.
+      - dependency-name: "ty"
+        versions: [">=0.0.86"]
+
+  # The Claude CLI and skills CLI versions sit in `npm install -g` lines, which no Dependabot ecosystem reads; the pin
+  # tests hold them instead. SHA-pinned actions are kept current from their `# vN` comment.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"

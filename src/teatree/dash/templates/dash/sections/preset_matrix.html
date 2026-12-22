@@ -1,0 +1,11 @@
+{% load ac_ui dash_components %}{% preset_matrix_rows matrix as rows %}{% with preset_columns=matrix.presets|join:"|" %}{% ac_section "Loops in every preset" id="loops-in-presets" %}
+  <p>One row per loop, one column per preset. Click a cell to switch the loop on or off in that preset; a change is kept until someone changes it again.
+    <strong>≠ shipped</strong> marks a cell that differs from what <code>defaults.toml</code> ships.</p>
+  {% with columns="Loop|Period|Uses AI tokens|"|add:preset_columns %}{% ac_table columns primary_column="Loop" code_columns="Period" stack=False id="loop-matrix" rows=rows.loops %}{% endac_table %}{% endwith %}
+{% endac_section %}
+
+{% ac_section "Colleague actions in every preset" id="actions-in-presets" %}
+  <p>One row per action a loop can take towards a colleague. <strong>allow</strong> lets it go out (as the factory bot unless the preset allows every action); <strong>hold</strong> keeps it back.</p>
+  {% with columns="Action|Loop|"|add:preset_columns %}{% ac_table columns primary_column="Action" stack=False id="action-matrix" rows=rows.actions %}{% endac_table %}{% endwith %}
+{% endac_section %}
+{% endwith %}

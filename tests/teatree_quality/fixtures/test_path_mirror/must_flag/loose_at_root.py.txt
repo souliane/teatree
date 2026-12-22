@@ -1,0 +1,5 @@
+from teatree.hooks.quote_scanner import scan_text
+
+
+def test_loose_at_root():
+    assert scan_text

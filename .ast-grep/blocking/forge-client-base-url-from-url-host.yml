@@ -1,0 +1,25 @@
+id: forge-client-base-url-from-url-host
+language: python
+severity: error
+message: >-
+  A client base_url built from a host or netloc taken from a URL sends the client's token to whatever host the URL
+  names. Take the base from trusted_forge_base(url), or from the configured forge.
+files:
+  - "src/**/*.py"
+  - "overlay/**/*.py"
+  - "scripts/**/*.py"
+rule:
+  kind: keyword_argument
+  all:
+    - has:
+        field: name
+        regex: "^base_url$"
+    - has:
+        stopBy: end
+        any:
+          - kind: attribute
+            has:
+              field: attribute
+              regex: "^(netloc|hostname)$"
+          - pattern: urlsplit($$$)
+          - pattern: urlparse($$$)

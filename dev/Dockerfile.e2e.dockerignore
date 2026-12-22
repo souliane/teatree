@@ -1,0 +1,5 @@
+# The browser build needs only the CI tool pin from the checkout.
+**
+!dev/
+dev/*
+!dev/Dockerfile.test

@@ -1,0 +1,6 @@
+# The generated pages collide on many changes, and the right resolution is a re-run of their generators. A merge
+# driver runs before the merged tree exists, so the `generated` driver (scripts/hooks/git_merge_generated.py,
+# registered by `t3 setup`) merges them as text, exactly as git would, and says on stderr that they need
+# regenerating.
+docs/generated/** merge=generated
+docs/dependency-graph.md merge=generated

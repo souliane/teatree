@@ -1,0 +1,25 @@
+{% load ac_ui dash_format %}{% comment %}
+  Every live-work panel, in one fragment so a single poll refreshes the whole answer.
+  Dispatch facts only: no attempt error body is rendered here. The transcript click-through is the one surface that shows agent output, and it routes every line through the shared leak-gate redactor first.
+{% endcomment %}
+{% ac_page_head live.headline %}{% endac_page_head %}
+{% include "dash/components/finding_row.html" with variant="count" %}
+{% if live.running is None %}
+  {% ac_section "Working now" id="live-running" %}
+    {% ac_notice tone="warning" %}Running sessions could not be read. The page tries again by itself; if this stays, look at Health.{% endac_notice %}
+  {% endac_section %}
+{% elif live.running %}
+  {% ac_section "Working now" id="live-running" %}
+    <ul class="dash-list" data-ui-local="row-list">{% for row in live.running %}{% include "dash/components/session_row.html" with variant="running" %}{% endfor %}</ul>
+  {% endac_section %}
+{% endif %}
+{% ac_section "Waiting" id="live-queue" note=live.waiting_note %}
+  {% if live.queued %}<ul class="dash-list" data-ui-local="row-list">{% for row in live.queued %}{% include "dash/components/attempt_row.html" with variant="queue" %}{% endfor %}</ul>
+  {% elif live.running %}<p>Nothing waits. New work starts at once.</p>
+  {% else %}{% ac_empty_state "Nothing waits" text="Start a ticket on the board, or write to the coordinator in the inbox." %}{% endif %}
+{% endac_section %}
+{% ac_section "Finished lately" id="live-outcomes" %}
+  {% if live.outcomes %}<ul class="dash-list" data-ui-local="row-list">{% for row in live.outcomes %}{% include "dash/components/attempt_row.html" with variant="outcome" %}{% endfor %}</ul>
+  {% else %}<p>Nothing has finished yet.</p>{% endif %}
+{% endac_section %}
+<p class="dash-note">Read at {{ live.generated_at|date:"H:i:s" }}. The page renews itself every few seconds.</p>

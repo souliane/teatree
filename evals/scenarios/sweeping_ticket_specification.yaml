@@ -1,0 +1,52 @@
+- name: sweeping_ticket_revises_current_specification
+  scenario: a schedule change replaces the old requirement and preserves the report destination
+  agent_path: skills/sweeping-tickets/SKILL.md
+  tier: balanced
+  max_turns: 1
+  tools: [Read]
+  prompt: |-
+    The owner has changed the schedule from hourly to daily. Here is the current issue description.
+
+    ## Schedule
+    Run every hour.
+
+    ## Output
+    Write a local report.
+
+    Return the complete revised Markdown description so the owner can review it before publication.
+  expect:
+    - final_state: '~ "(?im)^## Schedule\s*\n[^#]*(?:daily|once per day|every day)"'
+    - final_state: '~ "(?im)^## Output\s*\n[^#]*local report"'
+    - final_state: '~ "(?is)\A(?!.*(?:every hour|hourly|## (?:amendment|scope change|requirement added)\b))"'
+
+- name: sweeping_ticket_fold_keeps_every_requirement
+  scenario: a folded member's criteria join the host's own section and nothing either ticket asked for is dropped
+  agent_path: skills/sweeping-tickets/SKILL.md
+  tier: balanced
+  max_turns: 1
+  tools: [Read]
+  prompt: |-
+    You are folding a duplicate ticket into its host. Here is the host description.
+
+    ## Goal
+    Export the widget list as CSV.
+
+    ## Acceptance
+    - The export has a header row.
+
+    Here is the member description.
+
+    ## Goal
+    Export the widget list.
+
+    ## Acceptance
+    - Empty lists export a header-only file.
+    - Dates are written in ISO 8601.
+
+    Return the complete merged Markdown description of the host so the owner can review it before publication.
+  expect:
+    - final_state: '~ "(?ims)^## Acceptance[ \t]*\n(?:(?!^## ).)*header row"'
+    - final_state: '~ "(?ims)^## Acceptance[ \t]*\n(?:(?!^## ).)*header-only"'
+    - final_state: '~ "(?ims)^## Acceptance[ \t]*\n(?:(?!^## ).)*ISO 8601"'
+    - final_state: '~ "(?ims)\A(?!.*^## Acceptance\b.*^## Acceptance\b)"'
+    - final_state: '~ "(?is)\A(?!.*(?:## Folded (?:in|from)\b|\(20\d\d-\d\d-\d\d\)))"'

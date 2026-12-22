@@ -1,0 +1,15 @@
+{"kind": "failure_family", "error": "API returned 529 Overloaded; the service is temporarily unavailable, try again later.", "gold": "outage"}
+{"kind": "failure_family", "error": "httpx.ConnectError: [Errno -3] Temporary failure in name resolution", "gold": "outage"}
+{"kind": "failure_family", "error": "HTTP 401 Unauthorized: the token is invalid or has expired.", "gold": "access"}
+{"kind": "failure_family", "error": "You have reached your usage limit. It resets at 18:00 UTC.", "gold": "access"}
+{"kind": "failure_family", "error": "Process exited with signal 9 (SIGKILL): the container exceeded its memory limit.", "gold": "crash"}
+{"kind": "failure_family", "error": "FAILED tests/test_parser.py::test_dates - AssertionError: assert 3 == 4\n1 failed, 211 passed in 9.8s", "gold": "work"}
+{"kind": "failure_family", "error": "error[E0308]: mismatched types\n --> src/lib.rs:12:5\nerror: could not compile `notes`", "gold": "work"}
+{"kind": "failure_family", "error": "Traceback (most recent call last):\n  File \"runner/stream.py\", line 88, in read_events\n    text = event[\"content\"]\nKeyError: 'content'", "gold": "crash"}
+{"kind": "failure_family", "error": "remote: Permission to acme/notes.git denied to build-user.\nfatal: unable to access the repository: The requested URL returned error: 403", "gold": "access"}
+{"kind": "failure_family", "error": "Timed out after 3600 s waiting for the run to finish; the process was stopped.", "gold": "crash"}
+{"kind": "failure_family", "error": "The run ended without a result.", "gold": "other"}
+{"kind": "failure_family", "error": "ruff check: 3 errors found\nsrc/app.py:4:1: F401 `os` imported but unused", "gold": "work"}
+{"kind": "failure_family", "error": "503 Service Unavailable from the package index while installing dependencies", "gold": "outage"}
+{"kind": "failure_family", "error": "pre-commit hook 'mypy' failed: src/sync.py:20: error: Incompatible return value type", "gold": "work"}
+{"kind": "failure_family", "error": "exit status 1", "gold": "other"}

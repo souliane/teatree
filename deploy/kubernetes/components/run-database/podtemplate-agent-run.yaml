@@ -1,0 +1,93 @@
+# The run pod's own database server: PostgreSQL 17 (teatree.deploy_layout.DATABASE_IMAGE, as the control database's),
+# started before the run and stopped after it (an init container that keeps running), on 127.0.0.1 only. It writes a
+# password of its own drawing to a memory folder the run reads; the run's container finds the server through
+# FACTORY_RUN_DATABASE (teatree.utils.run_database). Its data is throwaway, so it trades durability for speed.
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: agent-run
+template:
+  spec:
+    initContainers:
+      - name: run-database
+        image: postgres:17-trixie
+        restartPolicy: Always
+        command: [/bin/sh, -c]
+        args:
+          - |
+            set -eu
+            password=/run/factory-run-database/password
+            if [ ! -s "$password" ]; then
+              od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"$password.new"
+              chmod 0444 "$password.new"
+              mv -f "$password.new" "$password"
+            fi
+            exec docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1 -c fsync=off \
+              -c synchronous_commit=off -c full_page_writes=off
+        env:
+          - name: POSTGRES_USER
+            value: run
+          - name: POSTGRES_DB
+            value: run
+          - name: POSTGRES_PASSWORD_FILE
+            value: /run/factory-run-database/password
+          # A folder below the mount: initdb wants an empty folder it owns.
+          - name: PGDATA
+            value: /var/lib/postgresql/data/pgdata
+        # The run starts once the server answers on its loopback.
+        startupProbe:
+          exec:
+            command: [pg_isready, --host=127.0.0.1, --username=run, --dbname=run]
+          periodSeconds: 1
+          failureThreshold: 120
+        # The image's postgres account by number (teatree.deploy_layout.DATABASE_UID); the pod's own user is the run's.
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 999
+          runAsGroup: 999
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        # Its disk limit covers its data and /tmp folders, so the pod's own limit is the run's plus these.
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+            ephemeral-storage: 1Gi
+          limits:
+            memory: 1Gi
+            ephemeral-storage: 11Gi
+        volumeMounts:
+          - name: run-database-data
+            mountPath: /var/lib/postgresql/data
+          - name: run-database-password
+            mountPath: /run/factory-run-database
+          - name: run-database-socket
+            mountPath: /var/run/postgresql
+          - name: run-database-tmp
+            mountPath: /tmp
+    containers:
+      - name: agent-run
+        env:
+          - name: FACTORY_RUN_DATABASE
+            value: "17"
+        volumeMounts:
+          - name: run-database-password
+            mountPath: /run/factory-run-database
+            readOnly: true
+    volumes:
+      - name: run-database-data
+        emptyDir:
+          sizeLimit: 10Gi
+      - name: run-database-password
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Mi
+      - name: run-database-socket
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Mi
+      - name: run-database-tmp
+        emptyDir:
+          sizeLimit: 256Mi

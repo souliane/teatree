@@ -1,0 +1,27 @@
+# The receiver's way in from the forges: TLS at the instance's ingress controller, then the receiver's hook routes
+# alone. The host comes from FACTORY_WEBHOOK_PUBLIC_URL (the component's replacement). The certificate is the Secret
+# webhook-receiver-tls, which the instance provides; the class is the cluster's default unless the instance patches in
+# spec.ingressClassName.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: webhook-receiver
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: webhook-receiver
+spec:
+  tls:
+    - hosts:
+        - replaced-from-factory-webhook-public-url.invalid
+      secretName: webhook-receiver-tls
+  rules:
+    - host: replaced-from-factory-webhook-public-url.invalid
+      http:
+        paths:
+          - path: /hooks/
+            pathType: Prefix
+            backend:
+              service:
+                name: webhook-receiver
+                port:
+                  name: hooks

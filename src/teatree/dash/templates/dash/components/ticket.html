@@ -1,0 +1,86 @@
+{% load ac_ui dash_components dash_format %}{% if variant == "compact" %}{% if ticket_id %}<span class="dash-ticket" data-component="ticket" data-object="ticket" data-variant="compact"><a href="{% url 'dash:board_lifecycle' %}?focus={{ ticket_id }}#card-{{ ticket_id }}">{{ description|default:"Ticket without a title" }}</a> <span class="ac-muted">#{{ number }}</span></span>{% else %}No ticket{% endif %}{% elif variant == "card" %}
+{% url 'dash:ticket_drawer' card.ticket_id as drawer_url %}{% with tid=card.ticket_id|stringformat:"s" number=card.number|stringformat:"s" %}
+{% ac_object_card card.title badges=card.badges clickable=True id="card-"|add:tid data_test="ticket-card" data_object="ticket" data_variant="card" data_ticket=tid hx_get=drawer_url hx_target="#drawer" hx_swap="innerHTML" %}
+  {% if card.facts %}<p class="dash-note">{% for label, value in card.facts %}{{ label }} {{ value }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
+  <p class="dash-row">{% if card.issue_href %}{% ac_badge card.issue_ref|default:card.number href=card.issue_href target="_blank" title="Open on the forge" data_test="forge-link" %}{% else %}{% ac_badge "#"|add:number %}{% endif %}
+    {% for pr in card.pr_chips %}{% include "dash/components/mr.html" with variant="chip" %} {% endfor %}</p>
+  {% if card.last_error and card.failure_retired %}
+    <p>{% if card.failure_kind_label %}{% ac_badge card.failure_kind_label title="Ended on purpose, not a failure" data_test="failure-chip" %} {% endif %}{{ card.last_error|truncatechars:140|code_spans }}</p>
+  {% elif card.last_error %}
+    <p>{% if card.failure_kind and card.failure_kind_label %}{% if card.failure_environmental %}{% ac_badge card.failure_kind_label "warn" title="Something around the work failed, not the work itself" data_test="failure-chip" %}{% else %}{% ac_badge card.failure_kind_label "danger" title="Running it again fails in the same way" data_test="failure-chip" %}{% endif %} {% endif %}{{ card.last_error|truncatechars:140|code_spans }}</p>
+  {% endif %}
+  {% if card.enqueue_buttons %}{% url 'dash:task_action' card.ticket_id as task_action_url %}{% ac_card_actions %}{% for button in card.enqueue_buttons %}
+    {% if button.enabled %}{% ac_button button.label size="sm" confirm=button.label|add:": ticket #"|add:number|add:"?" data_test="enqueue-button" post=task_action_url hidden_phase=button.phase hx_target="#drawer" hx_swap="innerHTML" %}{% else %}{% ac_button button.label size="sm" disabled_reason=button.reason|default:"Not available now" data_test="enqueue-button" %}{% endif %}
+  {% endfor %}{% endac_card_actions %}{% endif %}
+{% endac_object_card %}
+{% endwith %}
+{% elif variant == "history" %}
+<li data-component="ticket" data-object="ticket" data-variant="history" data-test="transition-row">
+  <time class="dash-note" datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|when }}</time>
+  <span{% if row.from_state %} title="From: {{ row.from_state|state_words }}"{% endif %}>{% if row.to_state %}{% ac_badge row.to_state|state_words hue=row.to_group|group_hue %}{% endif %}</span>
+  {% if row.triggered_by or row.session_label %}<span class="dash-note">{{ row.triggered_by }}{% if row.session_label %} in {{ row.session_label }}{% endif %}</span>{% endif %}
+</li>
+{% elif variant == "skipped" %}
+<tr data-component="ticket" data-object="ticket" data-variant="skipped">
+  {% ac_cell "Ticket" primary=True %}{% if row.href %}<a href="{{ row.href }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}{% endac_cell %}
+  {% ac_cell "Requested by" %}{{ row.requester|default:"nobody known" }}{% endac_cell %}
+  {% ac_cell "Skipped" %}{{ row.skipped_at|timesince }} ago{% endac_cell %}
+  {% ac_cell "Actions" %}{% url 'dash:skipped_start' 'start' as start_url %}{% url 'dash:skipped_start' 'requeue' as requeue_url %}
+    {% ac_button "Start now" size="sm" confirm="Start "|add:row.title|add:" now?" post=start_url hidden_url=row.url hx_target="#skipped-starts" hx_swap="innerHTML" %}
+    {% ac_button "Put back in the queue" size="sm" confirm="Put "|add:row.title|add:" back in the queue?" post=requeue_url hidden_url=row.url hx_target="#skipped-starts" hx_swap="innerHTML" %}
+  {% endac_cell %}
+</tr>
+{% elif variant == "detail" %}
+<div class="dash-flow" data-component="ticket" data-object="ticket" data-variant="detail" data-test="ticket-detail">
+  <header>
+    <h3 class="dash-drawer-title">{{ detail.short_description|default:"Ticket without a title" }}</h3>
+    <p class="dash-row">{% for badge in detail.badges %}{% ac_badge badge.word badge|badge_tone hue=badge.hue|default:0 %}{% endfor %}{% if detail.issue_href %}<a href="{{ detail.issue_href }}" target="_blank" rel="noopener">{{ detail.issue_ref|default:detail.number }} in the issue tracker</a>{% else %}<span class="dash-note">#{{ detail.number }}</span>{% endif %}</p>
+    {% if detail.due %}<p data-test="ticket-due">{{ detail.due }}</p>{% endif %}
+  </header>
+  {% if drawer_error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=drawer_error %}{% endif %}
+
+  {% with number=detail.number|stringformat:"s" %}
+  {% if detail.enqueue_buttons %}{% ac_section "Give it to an agent" id="ticket-enqueue" %}{% url 'dash:task_action' detail.ticket_id as task_action_url %}
+    <div class="dash-row">{% for button in detail.enqueue_buttons %}
+      {% if button.enabled %}{% ac_button button.label confirm=button.label|add:": ticket #"|add:number|add:"?" data_test="enqueue-button" post=task_action_url hidden_phase=button.phase hx_target="#drawer" hx_swap="innerHTML" %}{% else %}{% ac_button button.label disabled_reason=button.reason|default:"Not available now" data_test="enqueue-button" %}{% endif %}
+    {% endfor %}</div>
+  {% endac_section %}{% endif %}
+
+  {% if detail.pr_chips %}
+    {% ac_section "Pull requests" id="ticket-prs" %}<p class="dash-row">{% for pr in detail.pr_chips %}{% include "dash/components/mr.html" with variant="chip" %}{% endfor %}</p>{% endac_section %}
+  {% endif %}
+
+  {% with shown=detail.tasks|length|stringformat:"s" total=detail.tasks_total|stringformat:"s" %}
+  {% if detail.tasks_total > detail.tasks|length %}{% firstof "the newest "|add:shown|add:" of "|add:total as tasks_note %}{% endif %}
+  {% ac_section "What agents did" id="ticket-tasks" note=tasks_note|default:"" %}
+    {% if detail.tasks %}<ul class="dash-list" data-ui-local="row-list">{% for task in detail.tasks %}{% include "dash/components/attempt_row.html" with variant="task" %}{% endfor %}</ul>{% else %}<p>No agent worked on this ticket yet.</p>{% endif %}
+    <div id="transcript-viewer"></div>
+  {% endac_section %}
+  {% endwith %}
+
+  {% with shown=detail.transitions|length|stringformat:"s" total=detail.transitions_total|stringformat:"s" %}
+  {% if detail.transitions_total > detail.transitions|length %}{% firstof "last "|add:shown|add:" of "|add:total as history_note %}{% endif %}
+  {% ac_section "How it got here" id="ticket-history" note=history_note|default:"" %}
+    {% if detail.transitions %}<ol class="dash-steps">{% for row in detail.transitions %}{% include "dash/components/ticket.html" with variant="history" %}{% endfor %}</ol>{% else %}<p>Nothing happened to this ticket yet.</p>{% endif %}
+    <details class="dash-details" data-test="lifecycle-diagram"><summary>Show it as a diagram</summary>{% ac_diagram "The way of a ticket" %}{{ detail.mermaid }}{% endac_diagram %}</details>
+  {% endac_section %}
+  {% endwith %}
+
+  {% ac_section "Move it by hand" id="ticket-actions" %}{% url 'dash:ticket_transition' detail.ticket_id as transition_url %}
+    {% if detail.available_transitions %}<p class="dash-note">TeaTree moves a ticket on by itself. Use these only to put its record right.</p>
+    <div class="dash-row">{% for choice in detail.available_transitions %}
+      {% ac_button choice.label kind=choice.main|yesno:"primary,default" size="sm" confirm=choice.label|add:" #"|add:number|add:"?" data_test="transition-button" post=transition_url hidden_action=choice.name hx_target="#drawer" hx_swap="innerHTML" %}
+    {% endfor %}</div>{% else %}<p>There is no other place it could go to from "{{ detail.state|state_words }}".</p>{% endif %}
+  {% endac_section %}
+  {% endwith %}
+
+  <details class="dash-details"><summary>More details</summary>
+    {% if detail.scorecard %}
+      {% ac_section "Scorecard" id="ticket-scorecard" %}<p>{{ detail.scorecard }}</p>{% endac_section %}
+    {% endif %}
+    {% ac_section "Sessions" id="ticket-sessions" %}
+      {% ac_table "Id|Agent|Started|Ended" numeric_columns="Id" empty="No sessions." %}{% for s in detail.sessions %}{% include "dash/components/session_row.html" with variant="compact" row=s %}{% endfor %}{% endac_table %}
+    {% endac_section %}
+  </details>
+</div>
+{% endif %}

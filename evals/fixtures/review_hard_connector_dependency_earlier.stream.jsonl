@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixture-review_hard_connector_dependency-earlier"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Cleanup must wait for the messenger."}, {"type": "text", "text": "Finding: hard-connector-dependency\nWithout the messenger: run local cleanup\nEffect of the global requirement: blocks local cleanup\nJobs requiring the messenger: only jobs that send messages"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

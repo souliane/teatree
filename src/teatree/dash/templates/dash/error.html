@@ -1,0 +1,8 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Refused{% endblock %}
+{% block content %}
+  {% url back as back_url %}
+  {% ac_page_head "Refused" %}{% ac_button "Back to "|add:back_label kind="primary" href=back_url %}{% endac_page_head %}
+  {% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=reason %}
+{% endblock %}

@@ -1,0 +1,6 @@
+# Secret-scan config for the `gitleaks` CI lane (.github/workflows/ci.yml) and the staged-diff
+# prek hook. Extends gitleaks' own rule set rather than replacing it — an allowlist here
+# narrows a MEASURED false positive and never a whole rule or a whole tree.
+
+[extend]
+useDefault = true

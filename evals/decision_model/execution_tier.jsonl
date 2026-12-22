@@ -1,0 +1,15 @@
+{"kind": "execution_tier", "phase": "coding", "reason": "Bump the version to 2.4.1 in pyproject.toml.", "gold": "small"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Rename get_user to fetch_user across the repository.", "gold": "small"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Add a nickname field to the profile form, with validation and tests.", "gold": "balanced"}
+{"kind": "execution_tier", "phase": "planning", "reason": "Design data isolation between customers for the billing service.", "gold": "strongest"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Find out why the worker's memory grows after 12 hours of running.", "gold": "strongest"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Fix the off-by-one in pagination; a failing test already shows it.", "gold": "balanced"}
+{"kind": "execution_tier", "phase": "reviewing", "reason": "Review a 40-line pull request that adds a CLI flag.", "gold": "balanced"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Run the formatter over src/.", "gold": "small"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Upgrade the whole codebase from Django 5.2 to 6.1.", "gold": "strongest"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Update the copyright year in the footer.", "gold": "small"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Add retries with backoff to the HTTP client, with tests.", "gold": "balanced"}
+{"kind": "execution_tier", "phase": "planning", "reason": "Decide whether the monolith should be split into services.", "gold": "strongest"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Fix a race between the scheduler and the lease reaper; there is no reproduction yet.", "gold": "strongest"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Add three missing German strings to de.json.", "gold": "small"}
+{"kind": "execution_tier", "phase": "coding", "reason": "Improve things.", "gold": "unclear"}

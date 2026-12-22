@@ -1,0 +1,47 @@
+{% load ac_ui dash_format %}{% if variant == "name" %}<div data-component="loop_row" data-object="loop" data-variant="name"><code>{{ name }}</code>{% if labels %} {% for label in labels %}{% ac_badge label %} {% endfor %}{% endif %}</div>{% elif variant == "full" %}{% url "dash:loop_cadence" as cadence_url %}
+<li id="loop-{{ row.name }}" data-component="loop_row" data-object="loop" data-variant="full" data-test="loop-row" data-loop="{{ row.name }}">
+  <details class="dash-loop"><summary>
+    <span class="dash-loop-name">{{ row.name|loop_title }}</span>
+    <span class="dash-loop-state">{% if row.starved %}{% ac_badge "Does not start" "danger" %}{% elif row.effective %}{% ac_badge "On" "ok" %}{% else %}{% ac_badge "Off" %}{% endif %}</span>
+    <span class="dash-loop-does">{{ row.sentence }}</span>
+    <span class="dash-loop-times">{% if row.why_off %}<span>{{ row.why_off }}</span>{% else %}<span>{{ row.cadence_label|capfirst }}</span>{% endif %}<span>Last run: {{ row.last_run_at|ago }}</span><span>Next: {% if row.effective %}{{ row.next_run_at|due }}{% else %}not while it is off{% endif %}</span></span>
+  </summary>
+  <div class="dash-stack">
+    {% if row.starved %}<p>Nothing starts this loop although it is on. Start the worker again on its server; if this stays, look at <a href="{% url 'dash:health' %}">Health</a>.</p>{% endif %}
+    {% if not row.effective and row.lifted_on %}{% url row.lifted_on as lift_url %}<p>It was stopped by hand, so no preset starts it again. An admin lets it run again <a href="{{ lift_url }}?q={{ row.name|urlencode }}">in the administration</a>.</p>
+    {% elif not row.effective %}<p>What runs in which preset is decided on <a href="{% url 'dash:presets' %}">Schedule</a>.</p>
+    {% elif row.held_up_by %}<p>It would not run at this moment: {{ row.held_up_by }}.</p>{% endif %}
+    <details class="dash-details"><summary>Change interval</summary><div class="dash-stack">
+      {% ac_form action=cadence_url hx_post=cadence_url hx_target="#loops-body" hx_swap="morph:innerHTML" hidden_name=row.name %}
+        {% if row.is_daily %}{% ac_field "Every day at" name="daily_at" type="time" value=row.daily_at id="daily-"|add:row.name required=True %}{% else %}{% ac_field "Seconds between two runs" name="delay_seconds" type="number" value=row.delay_seconds|default_if_none:"" id="interval-"|add:row.name required=True hint=row.bounds.note|default:"Whole minutes: 60, 120, 180 and so on." min=row.bounds.min_interval_seconds step=step max=row.bounds.max_interval_seconds data_test="cadence-interval" %}{% endif %}
+        <div>{% ac_button "Save" kind="primary" type="submit" data_test="cadence-set" %}</div>
+      {% endac_form %}
+      {% if row.bounds.daily_allowed %}
+        {% ac_form action=cadence_url hx_post=cadence_url hx_target="#loops-body" hx_swap="morph:innerHTML" hidden_name=row.name %}
+          {% if row.is_daily %}{% ac_field "Or run it again and again: seconds between two runs" name="delay_seconds" type="number" id="switch-"|add:row.name optional_note=False min=row.bounds.min_interval_seconds step=step %}{% else %}{% ac_field "Or run it once a day at" name="daily_at" type="time" optional_note=False id="switch-"|add:row.name %}{% endif %}
+          <div>{% ac_button "Change to this" type="submit" %}</div>
+        {% endac_form %}
+      {% endif %}
+    </div></details>
+    <details class="dash-details"><summary>More about this loop</summary><div class="dash-stack">
+      <p>{{ row.description }}</p>
+      <dl class="dash-facts"><div><dt>Name in the code</dt><dd><code>{{ row.name }}</code></dd></div><div><dt>Interval</dt><dd>{{ row.cadence_label }}</dd></div>{% if row.override_reason %}<div><dt>Reason given</dt><dd>{{ row.override_reason }}</dd></div>{% endif %}</dl>
+      {% if row.tags %}<p class="dash-row">{% for label in row.tags %}{% ac_badge label %}{% endfor %}</p>{% endif %}
+    </div></details>
+  </div></details>
+</li>
+{% elif variant == "switch" %}{% url "dash:preset_entry" as entry_url %}
+<li data-component="loop_row" data-object="loop" data-variant="switch" data-switch="{{ row.loop }}">
+  <div class="dash-list-main"><strong>{{ row.loop|loop_title }}</strong> {% if cell.differs %}{% ac_badge "Changed" "info" title="TeaTree ships it the other way round" %}{% endif %}
+    <p class="dash-note">{{ row.loop|loop_sentence:row.description }}</p></div>
+  {% if cell.on %}{% ac_button "On" kind="primary" size="sm" pressed=True aria_label=row.loop|loop_title|add:": on. Switch it off" post=entry_url hidden_preset=cell.preset hidden_loop=row.loop hidden_state=cell.toggle_to hx_target="#presets-body" hx_swap="morph:innerHTML" %}{% else %}{% ac_button "Off" size="sm" pressed=False aria_label=row.loop|loop_title|add:": off. Switch it on" post=entry_url hidden_preset=cell.preset hidden_loop=row.loop hidden_state=cell.toggle_to hx_target="#presets-body" hx_swap="morph:innerHTML" %}{% endif %}
+</li>
+{% elif variant == "slot" %}
+<tr data-component="loop_row" data-object="loop" data-variant="slot">
+  {% ac_cell "Job" code=True %}{{ row.name }}{% endac_cell %}
+  {% ac_cell "Works now" %}{% if row.held %}yes{% else %}no{% endif %}{% endac_cell %}
+  {% ac_cell "Seconds between two runs" %}{{ row.cadence_seconds }}{% endac_cell %}
+  {% ac_cell "Last run" %}{{ row.last_fired_at|ago }}{% endac_cell %}
+  {% ac_cell "Next run" %}{{ row.next_fire_at|due }}{% endac_cell %}
+</tr>
+{% endif %}

@@ -1,0 +1,55 @@
+# The names a control database may store: `ConfigSetting`, `Loop` and `DBTaskResult` rows.
+# test_deployed_stored_names_resolve.py holds the code to them, so a removal that would strand a stored row has to
+# tombstone it in the same change.
+# Refresh: on the worker, `manage.py snapshot_settings_defaults` for the settings, then the distinct
+# `Loop.name` and `DBTaskResult.task_path` values.
+
+task_paths = [
+  "teatree.core.review.self_review_note.publish_self_review_notes",
+  "teatree.core.review.self_review_note.retry_self_review_note",
+  "teatree.core.tasks.execute_provision",
+  "teatree.core.tasks.execute_retrospect",
+  "teatree.core.tasks.execute_ship",
+  "teatree.core.tasks.execute_task",
+  "teatree.core.tasks.execute_teardown",
+  "teatree.core.worktree.worktree_tasks.execute_worktree_teardown",
+  "teatree.loops.incoming_event_wake.wake_incoming_event",
+  "teatree.loops.off_live_tick_driver.drive_off_live_tick_loops",
+  "teatree.loops.preset_transitions.preset_transitions",
+  "teatree.loops.standing_directives_publish.publish_standing_directives",
+  "teatree.loops.statusline_refresh.render_statusline",
+  "teatree.loops.timer_chains.loop_timer",
+  "teatree.loops.timer_reconciler.drain_chain",
+  "teatree.loops.timer_reconciler.expire_stale_jobs",
+  "teatree.loops.timer_reconciler.prune_task_results",
+  "teatree.loops.timer_reconciler.reconcile_timers",
+  "teatree.loops.timer_reconciler.run_self_improve",
+  "teatree.loops.timer_reconciler.run_slack_answer",
+  "teatree.loops.timer_reconciler.wake_slack_answer",
+  "teatree.loops.usage_window_recovery.usage_window_recovery",
+  "teatree.started_tickets.push_job.push_interrupted_work",
+  "teatree.started_tickets.push_job.push_stranded_branches",
+]
+
+loops = [
+  "arch_review", "backlog_sweep", "db_backup", "directive_loop", "dispatch", "dm_sweep", "docs_refresh", "dogfood",
+  "dream", "followup", "housekeeping", "idle_stack_reaper", "inbox", "issue_disposition", "issue_implementer",
+  "local_stack_queue", "news", "ratchet_repair", "resource_pressure", "review", "ship", "snapshot_warmer", "tickets",
+  "triage_assessor", "weekly_post",
+]
+
+setting_keys = [
+  "active_loop_schedule", "admin_card_channel", "admit_colleague_prs_to_board", "agent_advisor_model", "agent_harness",
+  "agent_harness_provider", "agent_honesty_model", "agent_max_turns", "agent_phase_models", "agent_route_paid_fallback",
+  "agent_skill_models", "agent_tier_effort", "agent_tier_models", "anthropic_api_key_pass_paths",
+  "anthropic_oauth_pass_paths", "ban_close_trailers_on_namespaces", "banned_term_registry", "dashboard_instance_label",
+  "dogfood_smoke_overlay", "dream_umbrella_url", "factory_commit_identity", "forced_repro_gate_enabled",
+  "gitlab_events_subscription", "gitlab_factory_bot_token_pass_key", "host_projection_generation",
+  "independent_reviewer_identities", "issue_implementer_label", "issue_intake_repos", "loop_mode_transition_stamp",
+  "loop_preset_layer_stamp", "loop_preset_transition_stamp", "max_concurrent_local_stacks", "mr_reminder",
+  "notion_token_pass_key", "notion_write_allowed_roots", "notion_write_denied_roots", "operator_oauth_apps", "overlays",
+  "private_repos", "provision_max_concurrency", "review_auto_daily_cap", "review_exempt_repos",
+  "scanner_overlay_scope", "self_forge_identities", "self_improve_enabled", "send_proxy_allowlist", "slack_user_id",
+  "standing_start_label", "substrate_auto_merge_authorized_by",
+  "user_identity_aliases", "wip", "worker_quiescing",
+]

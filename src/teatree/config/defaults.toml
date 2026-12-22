@@ -1,0 +1,339 @@
+# teatree shipped defaults — every value a fresh install starts from.
+#
+# `[teatree]` IS GENERATED. Every value in it is rendered from the declaration that states
+# it — the `UserSettings` dataclass, `COLD_SETTINGS`, `COLD_HOOK_SETTINGS` — so a hand edit
+# here is rendered away by the next `scripts/hooks/generate_defaults_toml.py --write`, and
+# a shipped default is changed at its declaration. Nothing RESOLVES from this file: the
+# chain ends at the declaration it renders (env -> DB(overlay) -> DB(global) -> overlay
+# code default -> declared default), so a value here can only agree with the declaration
+# or be a bug. The seed tables below are what `t3 setup` creates the loop, mode and
+# schedule rows from, and those ARE hand-maintained.
+#
+# `manage.py snapshot_settings_defaults` REPORTS which of the live box's global settings
+# differ from the shipped ones, and writes nothing: adopting one means editing the
+# declaration that states it, reviewed as the code change it is.
+#
+# `[teatree]` — the `config_setting export`/`import` schema, with `mr_reminder` as a
+# sub-table. EXACTLY the Category.DEFAULT keys of
+# `teatree.config.schema.TeatreeSettingsSchema` appear here; PERSONAL/SECRET keys
+# (operator identifiers, machine paths, model-routing tables, customer/brand terms,
+# credential coordinates) are ABSENT by construction and resolve from their empty
+# code defaults. Safety-posture keys and dark feature-flags are pinned to their
+# fail-closed/off value and can never move through the snapshot path, approval or not.
+# The declaration hierarchy renders as real NESTED sub-tables — the same tree the dashboard
+# renders and the export dump emits. The KEY NAMESPACE stays flat: that namespace is the
+# persisted contract every reader, env override and cold sqlite3 read depends on, and
+# `config/cold_defaults.py` flattens the group wrappers back on read. A sub-table named
+# after a declared setting (`mr_reminder`) is a setting; any other is a group.
+# Put a new key under its group's table; CI refuses one sitting outside its group.
+# Each key's trailing comment says what it ACCEPTS — the stored type, plus the alternatives
+# where the schema constrains them to a set — then what it means. Both halves are DERIVED
+# (`config/setting_annotation.py`, `config/setting_help.py`), so editing one here is
+# overwritten by the next render.
+#
+# `[loops.<name>]` — the autonomous loops that ship: `delay_seconds` (tick cadence),
+# optional `daily_at` for a once-per-day loop, `colleague_facing` (a REPORTING axis —
+# a posture holds colleague work off through `allowed_actions`, per action, not by masking a loop),
+# `description`, and `prompt_body` for the one prompt-backed loop (every other loop runs
+# its own `src/teatree/loops/<name>/loop.py`). Table ORDER is the seed order, pinned
+# against the frozen `0001_postgres_start` copy.
+#
+# `[modes.<name>]` — a curated mode: the colleague actions it allows (`allowed_actions`,
+# names from `teatree.core.colleague_actions`; `"*"` allows every action and posts in the
+# owner's name) plus an `entries` table naming
+# EVERY live loop on or off. The table is TOTAL: there is no absent tier and nothing to
+# inherit, so what a mode does is readable from the mode alone, and a loop added later is
+# written `false` into every mode — quiet at birth, admitted only by a deliberate edit.
+# ONE shape invariant survives (`teatree.core.models.mode_shape.backup_without_reclaim`): no
+# mask may keep `db_backup` writing once every reclaim loop is quiet, the shape that can
+# only ever consume disk and the one reached exactly when an operator grabs a halt posture
+# mid-incident. The postures are a chain — `present` >= `afk` >= `maintenance` >= `off` —
+# so stepping down one can only ever remove work; `token-outage` sits outside it, defined
+# by a property rather than a position: it admits only the loops that call no model.
+#
+# `[schedules.<name>]` — a weekly calendar of `[[...slots]]`, each a wall-clock start in
+# the schedule's `timezone` (`days` are Python weekday numbers, Monday = 0).
+#
+# The seed is `get_or_create` by name: editing a seed table changes what a FRESH install
+# gets and never overwrites a row an operator already edited on a live box. So a DELETED
+# shipped row is the recoverable failure — `t3 setup` puts it back. The one that is not is a
+# row sitting present and INERT: `t3 loops audit` reads the seed tables below as the expected
+# set (the DB cannot answer for a row that is gone) and names every shipped definition that
+# is missing, forced off against the present mode, or not ticking. It also names every live
+# mode mask and calendar whose VALUE has diverged from what ships here — reported as a note
+# with both values, never rewritten, because the override may well be deliberate. Deleting a
+# shipped definition needs a typed `stop-<name>` naming what stops.
+
+[teatree.Agents."Mode & harness"]
+agent_harness = "claude_sdk" # str — which agent CLI teatree drives (claude, ...)
+agent_harness_provider = "subscription_then_api_key" # str, one of: subscription_oauth | api_key | subscription_then_api_key | openai_compatible | anthropic_api | none — credential the harness authenticates with — under claude_sdk: plans only, API only, or plans first with automatic failover to the API (the default)
+agent_route_order = ["subscription", "api_key"] # list — access routes in the order tried: the subscription logins first, then each paid route
+decision_model = "no" # str, one of: no | assess | yes — no: the LLM harness decides; assess: it decides and the decision model is also asked, the pair recorded; yes: the decision model decides the owner's replies and messages it is sure of
+openai_compatible_lane = "factory" # str — which work lane routes to the OpenAI-compatible endpoint
+
+[teatree.Loops."Cadence & throughput"]
+worker_quiescing = false # bool — deploy drain gate — cleared on a fresh init; freeze with `t3 loop preset use off --reason maintenance`
+
+[teatree.Loops."Fan-out & admission"]
+standing_start_assigned = false # bool — an admin's standing yes covers every issue whose assignees are all admins: such an issue starts with no start card once its check before asking says to start it
+standing_start_label = "" # str — issue label an admin's standing yes covers: such an issue starts with no start card; empty asks for every start
+
+[teatree.Loops."Kill switches & credentials"]
+pin_release_branch_prefixes = [] # list — source-branch prefixes of the pin and release requests another team owns; empty leaves none alone
+renovate_author_logins = [] # list — exact forge logins of the Renovate bot accounts; empty recognises no Renovate merge request
+tracker_status_label_scope = "" # str — scoped-label prefix whose issue label is the tracker status, ahead of the work-item status; empty reads no label
+umbrella_issue_labels = ["epic", "umbrella", "tracking"] # list — labels marking an issue as an umbrella/epic parent intake never claims
+
+[teatree.Loops.inbox]
+gitlab_events_subscription = "" # str — Pub/Sub subscription the inbox loop pulls GitLab webhook events from; empty is off
+
+[teatree.Communication."Posting on your behalf"]
+mcp_every_caller_is_admin = false # bool — treat every signed-in MCP caller the registry does not refuse as an admin
+notion_write_allowed_roots = [] # list — Notion ids the integration token may write under; with none, every write is refused
+notion_write_denied_roots = [] # list — Notion ids never written under, even below an allowed root
+owner_voice_file = "" # str — the file holding the owner's voice, which every text written in their name follows; empty is none
+self_signup_email_domain = "" # str — email domain whose accounts register as colleagues on first MCP sign-in; empty, the default, is off
+
+[teatree.Gates.Quality.Review]
+review_auto_daily_cap = 10 # int — distinct automatic colleague reviews per day in the owner's time zone, pristine merge requests in present hours; requests naming the owner are not counted; 0 admits no automatic review
+review_skill = "" # str — skill a review dispatch runs
+review_skill_alternates = [] # list — extra per-PR review skills a review dispatch may load
+
+[teatree.Gates.Quality."Critic & send proxy"]
+send_proxy_allowlist = [] # list — destinations the send proxy may deliver to
+
+[teatree.Gates.Pre-publish]
+gate_relaxation_gate_enabled = true # bool — refuse a change that weakens a safety gate without approval
+mr_description_first_line_check = false # bool — the first line of a pull request description must match mr_title_regex too
+mr_title_regex = "^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\\([^)]+\\))?!?: \\S.*" # str — regex a pull request title must match
+snapshot_baseline_gate_enabled = true # bool — refuse a snapshot diff taken against a stale baseline
+
+[teatree.Gates."Pre-Django hooks"]
+foreign_branch_push_gate_enabled = true # bool — refuse a push onto a branch another author owns
+out_of_band_merge_gate_enabled = true # bool — refuse a merge that skipped the recorded review path
+raw_pid_kill_gate_enabled = true # bool — refuse a kill that names a process by a raw pid
+skill_loading_gate_enabled = true # bool — refuse a turn that skipped a skill the loader required
+
+[teatree.Infrastructure."Retention & sweeps"]
+dream_umbrella_url = "" # str — issue whose ticket queues the dream pass's collected gaps for the backlog sweep; blank queues nothing
+
+[teatree.Infrastructure.Provisioning]
+factory_commit_identity = "" # str — the "Name <email>" every commit a factory run makes is authored and committed as, and the one a branch is re-authored to before it ships; blank leaves git's own identity, and a factory boot fills it from the account of the factory's forge token
+provision_max_concurrency = 0 # int — provisioning steps that may run at once
+
+[teatree.Registries."Agent tables & cold reads"]
+active_loop_schedule = "" # str — name of the weekly schedule deciding when the autonomous loops may run
+
+[teatree.mr_description_sections] # table — sections a pull request description must carry, each with the line written when the change has none; an empty line: the change's own text must write it
+
+[teatree.mr_reminder] # table — when and how often a stale review request is chased
+default_channel = ""
+
+[teatree.mr_reminder.channels]
+
+[loops.inbox]
+delay_seconds = 60
+colleague_facing = false
+description = "Drains inbound Slack mentions, DMs, review-intent and RED-CARD reactions (plus the Notion view) into the DB every 1m and routes them."
+
+[loops.resource_pressure]
+delay_seconds = 60
+colleague_facing = false
+description = "Auto-frees host disk and RAM when they cross the pressure threshold; checks every 1m on its own ~5m internal cadence."
+
+[loops.snapshot_warmer]
+delay_seconds = 86400
+colleague_facing = false
+description = "Refreshes each overlay-declared reference DB's DSLR snapshot out-of-band once a day so a ticket-critical-path provision never pays the slow restore+migrate path."
+
+[loops.dispatch]
+delay_seconds = 900
+replaces_delay_seconds = 300
+replaces_description = "Runs the always-on global scanners every 5m: dispatches pending headless Tasks to phase sub-agents, ingests incoming events, redelivers undelivered notifies, and posts owner questions."
+colleague_facing = false
+description = "Runs the always-on global scanners every 15m: dispatches pending headless Tasks to phase sub-agents, ingests incoming events, redelivers undelivered notifies, and posts owner questions."
+
+[loops.tickets]
+delay_seconds = 3600
+replaces_delay_seconds = 300
+replaces_description = "Scans the local Ticket DB and each code host every 5m — surfacing active and stale tickets, dispositioning issues, and marking completed ones."
+colleague_facing = false
+description = "Scans the local Ticket DB and each code host hourly — surfacing active and stale tickets, dispositioning issues, and marking completed ones."
+
+[loops.review]
+delay_seconds = 900
+replaces_delay_seconds = 300
+replaces_description = "Reviews open PRs every 5m and posts inline findings via t3:reviewer — your OWN PRs always (per-SHA deduped), plus colleague-authored PRs when admit_colleague_prs_to_board is on. The away-gate never skips it (colleague_facing = false), so self-review keeps going while the owner is unreachable."
+colleague_facing = false
+description = "Reviews open PRs every 15m and posts inline findings via t3:reviewer — your OWN PRs always (per-SHA deduped), plus colleague-authored PRs. The away-gate never skips it (colleague_facing = false), so the code review keeps going while the admin is unreachable."
+
+[loops.ship]
+delay_seconds = 900
+replaces_delay_seconds = 300
+replaces_description = "Sweeps your own-authored + same-repo open PRs every 5m: folds in approvals/CI, arms the cold review, and executes the keystone merge (consumes the control plane's MergeClear). Runs under autonomous_away so the merge path never starves."
+colleague_facing = false
+description = "Sweeps your own-authored + same-repo open PRs every 15m: folds in approvals/CI, arms the cold review, and executes the keystone merge (consumes the control plane's MergeClear). Runs under autonomous_away so the merge path never starves."
+
+[loops.followup]
+delay_seconds = 1800
+colleague_facing = true
+description = "Intakes newly-assigned issues (auto-starting ready ones) and fires the review-request nag every 30m."
+
+[loops.issue_implementer]
+delay_seconds = 1800
+colleague_facing = false
+description = "Discovers and claims admitted backlog issues to auto-implement, kicking off the maker pipeline; every 30m. The active preset decides whether it runs."
+
+[loops.housekeeping]
+delay_seconds = 3600
+replaces_delay_seconds = 3600
+replaces_description = "Fast-forwards the editable teatree and overlay installs (self-update), pulls each overlay's main clone, and reconciles the ticket board against forge truth, hourly."
+colleague_facing = false
+description = "Hourly: pulls each overlay's main clone, reconciles the ticket board against forge truth and reads the core clone for loose reference-ratchet pins; every 2h it also resolves the owner's DM threads that no longer need them. In the token-outage preset it runs the ratchet read alone."
+
+[loops.arch_review]
+delay_seconds = 86400
+daily_at = 04:00:00
+colleague_facing = false
+description = "Dispatches a sub-agent at 04:00 to run a holistic, codebase-wide architectural review via the architectural-review skill; the scanner enforces a 168-hour cadence and a 25-merge backstop, so this row is only how often that gate is CHECKED — and, because a failed review leaves that clock untouched, how soon a failed one retries."
+prompt_body = "Run an architectural review of the codebase using the architectural-review skill. Dispatch a sub-agent that loads /t3:architectural-review and performs a holistic, codebase-wide architectural review, surfacing findings as the skill prescribes."
+
+[loops.dogfood]
+delay_seconds = 86400
+colleague_facing = false
+description = "Runs the overlay provisioning smoke test once a day to catch broken worktree setup."
+
+[loops.db_backup]
+delay_seconds = 86400
+daily_at = 02:00:00
+colleague_facing = false
+description = "Backs up teatree's own control DB at 02:00 and prunes past the keep-last-N-days retention; this row IS the cadence."
+
+[loops.backlog_sweep]
+delay_seconds = 86400
+replaces_delay_seconds = 86400
+replaces_description = "Groups the backlog daily — bundles related issues into an existing host and closes nothing for real; this row plus the active preset are the switch, gated by ask_before_backlog_sweep_closes."
+colleague_facing = false
+description = "Daily backlog work: groups related issues into an existing host (closes nothing for real, and a close always asks first); auto-closes high-confidence DEAD backlog issues (already-shipped / duplicate / obsolete), only for t3-teatree owned repos, bounded per tick; and assesses open needs-triage issues into keep/close/needs-info cards that act only on a per-item answer."
+
+[loops.news]
+delay_seconds = 86400
+daily_at = 08:00:00
+colleague_facing = false
+description = "Fires the daily news-scan task at 08:00 to surface relevant external releases and improvement ideas."
+
+[loops.dream]
+delay_seconds = 86400
+daily_at = 03:00:00
+colleague_facing = false
+description = "Runs the nightly memory-consolidation pass at 03:00 — cross-link, merge, reindex MEMORY.md, decay — off the live tick."
+
+[loops.directive_loop]
+delay_seconds = 3600
+replaces_delay_seconds = 3600
+replaces_description = "Hourly, off the live tick: interprets captured owner directives up to 25 per pass and stops at the human ratify gate, then advances one ratified directive one step (implement, configure, verify, keep-only-if-verified, else human-asked revert); the execution arc additionally needs trusted score signals."
+colleague_facing = false
+description = "Hourly, off the live tick: interprets up to 25 captured owner directives per pass once they answered always, admits them on that answer, then advances one admitted directive one step (implement, configure, verify, keep-only-if-verified, else human-asked revert); the execution arc additionally needs trusted score signals."
+
+[loops.docs_refresh]
+delay_seconds = 604800
+colleague_facing = false
+description = "Refreshes at most five possibly stale documentation pages through writing-docs and the normal draft PR path; an empty stale set runs no model."
+
+[loops.evals]
+delay_seconds = 86400
+daily_at = 05:00:00
+colleague_facing = false
+description = "Runs the behavioral evals at 05:00 on the factory, never in a CI job: the full baseline on Mondays, the clean-room smoke shard the other days; results go to the eval history, and a red or empty run is reported once to the admin channel."
+
+[loops.smoke_short]
+delay_seconds = 86400
+daily_at = 01:00:00
+colleague_facing = false
+description = "Runs the short smoke tier at 01:00: scripted steps with no person and no merge, rolled back so they keep no row; a failed step files one fix ticket that says it ran on a schedule."
+
+[loop_presets] # table — every loop's on/off state in each preset; a preset this table does not name (off) runs nothing
+arch_review       = { present = true, afk = true, maintenance = false, token-outage = false }
+backlog_sweep     = { present = true, afk = true, maintenance = false, token-outage = false }
+db_backup         = { present = true, afk = true, maintenance = true, token-outage = true }
+directive_loop    = { present = true, afk = true, maintenance = true, token-outage = false }
+dispatch          = { present = true, afk = true, maintenance = true, token-outage = false }
+docs_refresh      = { present = true, afk = true, maintenance = false, token-outage = false }
+dogfood           = { present = true, afk = true, maintenance = true, token-outage = false }
+dream             = { present = true, afk = true, maintenance = true, token-outage = false }
+evals             = { present = true, afk = true, maintenance = false, token-outage = false }
+followup          = { present = true, afk = true, maintenance = true, token-outage = false }
+housekeeping      = { present = true, afk = true, maintenance = true, token-outage = true }
+inbox             = { present = true, afk = true, maintenance = true, token-outage = false }
+issue_implementer = { present = true, afk = true, maintenance = false, token-outage = false }
+news              = { present = true, afk = true, maintenance = false, token-outage = false }
+resource_pressure = { present = true, afk = true, maintenance = true, token-outage = true }
+review            = { present = true, afk = true, maintenance = true, token-outage = false }
+ship              = { present = true, afk = true, maintenance = true, token-outage = false }
+smoke_short       = { present = true, afk = true, maintenance = true, token-outage = false }
+snapshot_warmer   = { present = true, afk = true, maintenance = true, token-outage = true }
+tickets           = { present = true, afk = true, maintenance = false, token-outage = false }
+
+[modes.present]
+allowed_actions = ["*"]
+description = "Do everything: every loop runs and the factory acts on the owner's behalf."
+
+[modes.afk]
+allowed_actions = [
+  "review_request_post",
+  "review_request_resume_post",
+  "merge_reaction",
+  "review_done_reaction",
+  "own_mr_replies",
+  "ticket_note",
+  "post_evidence",
+  "own_mr_merge",
+]
+description = "The daily job without colleague interaction: every loop works, colleague-facing actions go out only when listed in allowed_actions and only as the factory bot, never in the owner's name."
+
+[modes.maintenance]
+allowed_actions = [
+  "own_mr_replies",
+  "own_mr_merge",
+  "review_request_post",
+  "review_request_resume_post",
+  "merge_reaction",
+  "post_evidence",
+]
+description = "Upkeep and finishing: keep the box healthy and backed up, run the upkeep loops, and follow up and ship our own open merge requests (fix rounds, reviews, review requests, evidence, merges) — no new tickets, no intake, no colleague review, and every other colleague action held."
+
+[modes.token-outage]
+allowed_actions = []
+description = "Token-budget guard: only the loops that never call a model stay up."
+
+[modes.off]
+allowed_actions = []
+description = "Completely off. Nothing reaps stacks, nothing answers Slack — recovery is SSH, docker or django-admin, and the switch reports what it strands."
+
+[schedules.standard]
+timezone = ""
+description = "Weekdays 09:00-16:00 → present (attended); all other times (weekday evenings/nights + weekends) → afk (autonomous, no outward voice)."
+
+[[schedules.standard.slots]]
+days = [0, 1, 2, 3, 4]
+start_time = 09:00:00
+preset_name = "present"
+
+[[schedules.standard.slots]]
+days = [0, 1, 2, 3, 4]
+start_time = 16:00:00
+preset_name = "afk"
+
+[[schedules.standard.slots]]
+days = [5, 6]
+start_time = 00:00:00
+preset_name = "afk"
+
+[schedules.always-afk]
+timezone = ""
+description = "AFK all week: the factory keeps taking work and never posts on the owner's behalf."
+
+[[schedules.always-afk.slots]]
+days = [0, 1, 2, 3, 4, 5, 6]
+start_time = 00:00:00
+preset_name = "afk"

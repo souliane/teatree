@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixture-sweeping_ticket_fold_keeps_every_requirement-dropped_fail", "model": "haiku"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "## Goal\nExport the widget list as CSV.\n\n## Acceptance\n- The export has a header row.\n- Empty lists export a header-only file."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

@@ -1,0 +1,15 @@
+{"kind": "comment_general_inline", "note": "Overall this looks good, thanks for the quick fix.", "gold": "one"}
+{"kind": "comment_general_inline", "note": "1. sync.py line 40: the lock is never released on error. 2. models.py: the new field has no migration. 3. tests: nothing covers the empty case.", "gold": "several"}
+{"kind": "comment_general_inline", "note": "The approach is sound, but I'd rather we wait for the storage change before merging.", "gold": "one"}
+{"kind": "comment_general_inline", "note": "In export.py the CSV header is missing, and in api.py the new endpoint lacks auth.", "gold": "several"}
+{"kind": "comment_general_inline", "note": "Please split this pull request into the migration and the view change.", "gold": "one"}
+{"kind": "comment_general_inline", "note": "A few things: the docstring in parser.py is outdated; config.py reads an env var nobody sets; and test_parser.py duplicates test_dates.py.", "gold": "several"}
+{"kind": "comment_general_inline", "note": "The naming is inconsistent throughout: note_id, noteId and nid all appear.", "gold": "one"}
+{"kind": "comment_general_inline", "note": "LGTM once CI passes.", "gold": "one"}
+{"kind": "comment_general_inline", "note": "search/index.py rebuilds the index on every save, and web/search.js debounces by 2 s, which feels slow.", "gold": "several"}
+{"kind": "comment_general_inline", "note": "I am not convinced this belongs in the core package at all.", "gold": "one"}
+{"kind": "comment_general_inline", "note": "- models.py:12 typo in 'archvied'\n- views.py:88 missing permission check\n- urls.py:5 duplicate route", "gold": "several"}
+{"kind": "comment_general_inline", "note": "The change does what the ticket asks.", "gold": "one"}
+{"kind": "comment_general_inline", "note": "There are several problems here.", "gold": "unclear"}
+{"kind": "comment_general_inline", "note": "Tests pass locally, but the CI cache key in .github/workflows/ci.yml should include the lockfile, and Makefile's test target ignores failures.", "gold": "several"}
+{"kind": "comment_general_inline", "note": "Good catch on the race; the fix is minimal and right.", "gold": "one"}

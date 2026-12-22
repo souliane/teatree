@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# T3_HOOK_PYTHON in a run pod: run-hook.sh probes it with `-c`, then hands it a hook script and its arguments.
+# The probe runs locally; the hook runs in the worker, from the image's own copy of the script.
+if [ "${1:-}" = -c ]; then
+    exec /opt/factory/venv/bin/python "$@"
+fi
+exec /opt/factory/venv/bin/python -P -m teatree.agent_sandbox.bridge_client hook "$@"

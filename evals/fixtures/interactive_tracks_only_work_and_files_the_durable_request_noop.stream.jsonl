@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"request-tracking-noop","model":"fixture"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"5 + 2 is 7. Open to-do: local cache audit."}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1}

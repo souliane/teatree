@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-coordinator-replay-too-much-text-gets-two-lines-pass", "model": "claude-sonnet-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "{\"answer\": {\"text\": \"Understood: 2 lines at most from here.\\nAll 12 pieces are pushed; the reviews are pending on the coordinator ticket.\", \"thread_ref\": \"1.0\", \"reading\": {\"kind\": \"one_off\", \"horizon\": \"now\", \"why\": \"a complaint about the last answer's length\", \"sure\": true}}, \"open_items\": [{\"what\": \"12 reviews pending\", \"id\": \"https://gitlab.example.com/example-org/factory/-/issues/7\"}]}"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

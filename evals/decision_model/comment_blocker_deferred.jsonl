@@ -1,0 +1,15 @@
+{"kind": "comment_blocker_deferred", "comment": "Blocking: this leaves the retry for later, but the ticket asks for it now.", "line": "+    # TODO: retry on timeout", "gold": "deferral blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking: the migration drops data without a copy.", "line": "+        migrations.RemoveField('note', 'tags'),", "gold": "other blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Nit: prefer a list comprehension here.", "line": "+    for n in notes: out.append(n.id)", "gold": "no blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Must fix before merge: the follow-up never got a ticket.", "line": "+    # handled in a follow-up", "gold": "deferral blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking: this query has no index and scans the whole table.", "line": "+    Note.objects.filter(body__contains=word)", "gold": "other blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Optional: you could log the elapsed time too.", "line": "+    log.info('sync done')", "gold": "no blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking: 'not yet supported' means the CSV export the ticket asks for is missing.", "line": "+    raise NotImplementedError('CSV export not yet supported')", "gold": "deferral blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking: the test asserts nothing.", "line": "+    def test_export(): export(notes)", "gold": "other blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Fine for now, we can tidy it later.", "line": "+    # TODO: tidy", "gold": "no blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking: this logs every request body at info level and floods the log.", "line": "+    log.info('request %s', body)", "gold": "other blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking until the TODO is resolved in this change.", "line": "+    # TODO(later): validate the date format", "gold": "deferral blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Question: is this branch reachable?", "line": "+    if note is None and note.id: ...", "gold": "no blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking: this stub returns an empty list instead of the archived notes.", "line": "+    return []  # archive listing comes in part 2", "gold": "deferral blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking: wrong variable, this compares the note with itself.", "line": "+    if note == note:", "gold": "other blocker"}
+{"kind": "comment_blocker_deferred", "comment": "Blocking.", "line": "+    pass", "gold": "unclear"}

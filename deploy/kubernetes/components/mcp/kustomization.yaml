@@ -1,0 +1,9 @@
+# The MCP server over HTTP on 8765, for the plugin of the people who use this instance. It refuses to start until
+# factory-config names exactly one sign-in mode: FACTORY_MCP_IAP_AUDIENCE behind the Identity-Aware Proxy, or
+# FACTORY_MCP_OIDC_ISSUER and FACTORY_MCP_OIDC_AUDIENCE for an OpenID Connect provider. The instance exposes the Service
+# (its Ingress, TLS and a policy that admits its ingress controller).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - mcp.yaml

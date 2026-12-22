@@ -1,0 +1,15 @@
+{"kind": "comment_machinery", "text": "Renaming teatree.core.models breaks the import in tests/test_models.py.", "gold": "code reference"}
+{"kind": "comment_machinery", "text": "This was flagged by the automated review, please fix it before merging.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "The factory decided to retry this job three times.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "The LLM client in src/notes/llm.py should time out after 10 s, like the HTTP client.", "gold": "code reference"}
+{"kind": "comment_machinery", "text": "Approved by the review bot after the second push.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "The AI summary field in the export is empty when a note has no body.", "gold": "code reference"}
+{"kind": "comment_machinery", "text": "Written with Claude; please double-check the migration.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "Copilot suggested this loop, and it runs one query per row.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "Bump the anthropic SDK pin in pyproject.toml to 0.52 to get the streaming fix.", "gold": "code reference"}
+{"kind": "comment_machinery", "text": "The factory will merge this once CI is green.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "The TeatreeConfig class reads teatree.toml from the repository root.", "gold": "code reference"}
+{"kind": "comment_machinery", "text": "As the factory bot noted earlier, this test is flaky.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "The ChatGPT export importer fails on conversations without a title.", "gold": "code reference"}
+{"kind": "comment_machinery", "text": "This change came from an AI assistant, so check the edge cases carefully.", "gold": "tool or process"}
+{"kind": "comment_machinery", "text": "Setting llm = false in notes.toml turns the suggestions off; the docs should say so.", "gold": "code reference"}

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The `t3` a run pod finds first on its PATH: each command is served by its route (agent_sandbox/t3_routes.toml).
+exec /opt/factory/venv/bin/python -P -m teatree.agent_sandbox.t3_shim "$@"

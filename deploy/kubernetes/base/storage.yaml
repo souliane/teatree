@@ -1,0 +1,42 @@
+# The control state (the webhook spool and the events watermark; during a carry, the old SQLite file, read only) and
+# the home volume are shared by the admin and the worker pods, so both claims are ReadWriteOnce and the worker is kept
+# on the admin's node: the instance is one node while the home volume is. The control database itself is PostgreSQL,
+# reached through factory-control-db-url. No storageClassName: the cluster's default class serves them.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: control-db
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: home
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+# What the worker and its runs share on the node: each run's socket folder, the bridge, the run files the worker
+# writes, the run signing key's public half, the seed homes and each conversation's transcripts. Runs mount only their
+# own parts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-state
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

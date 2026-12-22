@@ -1,0 +1,399 @@
+# How a `t3` command typed in an agent slot is served. A path is the command's words after `t3` and its overlay name; the
+# longest listed path wins, so a group can be bridged and one leaf of it kept local. A command no path covers runs local.
+#
+#   local    the slot's own t3 runs it, with what the slot holds: no control database and no stored credential, so a
+#            command that needs either fails there by itself. The worker never runs these for a slot: it would run a
+#            checkout's own scripts with the keys, or take a decision that is not the run's
+#   bridged  the worker runs it for the slot through the run-token bridge, with the database and the stored credentials;
+#            never a command that makes the worker run a checkout's own scripts: a slot writes those, the worker holds the keys
+#   mcp      the named MCP tool does the same through the worker's gates
+#   refused  never from a slot: it reads or writes the secret store, or writes the control database directly
+#
+# A route with `bound` is bridged for the run's own task or ticket only: the first argument after the command must name it.
+# A route with `any_ticket_for` lifts that for the runs of those phases, a coordinating one only while an admin asked for it.
+# A route with `phase` is bridged only for a run the worker minted for that phase (its grant says so, the slot cannot).
+# A route with `serves` runs that command for the run's own ticket instead.
+# A route with `asker = "admin"` is bridged only for a run that answers an admin, never a colleague.
+# A verdict-review run is refused every write the session guard gates and what a push is served as (t3_routes.py).
+#
+# tests/teatree_agent_sandbox/test_agent_sandbox_t3_routes.py fails on any command the CLI has that no path here covers.
+
+[[route]]
+via = "local"
+commands = [
+  "browser", "capabilities", "hook", "info",
+  "config autoload", "config cache", "config deps", "config write-skill-cache",
+  "run", "skill-preamble", "mutation run", "worktree diagram", "workspace branch-verdict",
+  "tool verify-gates", "tool affected-tests", "tool ai-sig-scan", "tool comment-density", "tool dependency-audit",
+  "tool diff-coverage", "tool gate-relaxation", "tool privacy-scan", "tool push-gate",
+  "tool ratchet-prune", "tool test-path-mirror", "tool test-shape", "tool to-markdown", "tool validate-skill-refs",
+  "tool audit-memory", "tool analyze-video", "tool repo-mode", "tool review-evidence", "decision_model compare",
+  "decision_model evaluate", "decision_model replay",
+]
+
+# Each served to every run for whatever it names: a read, a note of the run's own, or a post its own gates decide. Listed
+# verb by verb, so a new verb of a group is served to nobody until it is placed here.
+[[route]]
+via = "bridged"
+commands = [
+  "approval_dial show", "box forge-reach", "box names", "box probe", "checking brief", "checking shoot", "checking show",
+  "ci coverage", "ci divergence", "ci fetch-errors", "ci fetch-failed-tests", "ci quality-check", "ci trigger-e2e",
+  "config show", "config_setting get", "config_setting list", "coordinator status", "cost", "cost-profile", "daily",
+  "doctor authorizations", "doctor check", "dream gap-coverage",
+  "e2e lanes", "e2e tracked-manifest", "e2e trigger-ci", "e2e verify-plan-captures", "e2e write-plan-from-seams",
+  "e2e write-test-plan", "env check", "env overrides", "env set-var", "env show", "env unset",
+  "followup discover-mrs", "followup refresh", "followup remind", "followup sync", "forge_read", "full-status",
+  "grant list", "health add", "health show", "honesty escalate", "learnings add", "learnings edit", "learnings show",
+  "memory recall", "notify census", "notify digest", "notify dm", "notify post", "notify react", "notify reply",
+  "notify send", "notion append", "notion audit-fetch", "notion comment on", "notion comment post",
+  "notion comment reply", "notion comments", "notion create", "notion diff", "notion doctor", "notion fetch",
+  "notion import-captures", "notion property get", "notion property set", "notion query", "notion replace",
+  "notion section replace", "notion section show", "notion snapshot", "notion whoami", "post review-sweep",
+  "pr check-gates", "pr detect-tenant", "pr fetch-issue", "pr post-test-plan", "pr sweep", "prompts list",
+  "prompts render", "questions list", "questions measure", "questions reachability", "questions record",
+  "retro finding", "retro gate-failures", "review apply-reviewer-policy", "review checkout",
+  "review delete-discussion", "review delete-draft-note", "review delete-issue-note", "review findings",
+  "review list-draft-notes", "review lock-acquire", "review lock-status", "review merge-tree",
+  "review publish-draft-notes", "review publish-findings", "review reply-to-discussion", "review resolve-discussion",
+  "review status", "review update-note", "review-request check", "review-request discover",
+  "review-request group-status", "review-request post", "session prepare-stop", "session todo-add",
+  "session todo-list", "session todo-set", "sessions", "signals", "slack check", "slack react", "slack status",
+  "standup generate", "standup stale", "task list", "tasks list", "ticket attachments", "ticket context show", "ticket create-sub",
+  "ticket critic-findings", "ticket fold", "ticket fold-check", "ticket list", "ticket list-clears",
+  "ticket partial-merge-report", "ticket rubric-show", "ticket show", "ticket sweep-begin", "ticket sweep-finish",
+  "ticket sweep-trend", "tokens", "tool claude-handover", "tool notion-download", "tool owner-grant",
+  "tool sonar-check", "tool validate-mr", "waiting add", "waiting list", "waiting resolve", "wip show", "work status",
+  "workspace doctor", "workspace emit", "workspace landscape", "workspace list-orphans", "workspace prek-patches",
+  "workspace ready", "workspace teardown", "worktree adopt", "worktree attest", "worktree claim-occupancy",
+  "worktree diagnose", "worktree occupancy", "worktree ready", "worktree release-occupancy", "worktree status",
+  "worktree teardown", "worktree verify",
+]
+
+[[route]]
+via = "bridged"
+bound = "task"
+commands = ["tasks complete", "tasks cancel", "tasks record-attempt", "task complete", "task cancel"]
+
+[[route]]
+via = "bridged"
+bound = "ticket"
+commands = [
+  "ticket plan", "ticket plan-reaffirm", "ticket plan-amend",
+  "ticket context add", "ticket context edit", "ticket set-target-branch", "ticket rework-hold", "ticket pr-description",
+  "lifecycle clear-ledger", "lifecycle record-anti-vacuity", "lifecycle record-e2e-run",
+  "lifecycle record-review-context", "dream gap-disposition",
+]
+
+# A run records the step of its own phase; the tests' pass and the review come from the result of the run that did them.
+[[route]]
+via = "bridged"
+bound = "ticket"
+step_name = "transition"
+commands = ["ticket transition"]
+
+[[route]]
+via = "bridged"
+bound = "ticket"
+step_name = "phase"
+commands = ["lifecycle visit-phase"]
+
+# The run that writes the plan writes the checklist its work is graded on; the run that does the work does not.
+[[route]]
+via = "bridged"
+phase = "planning"
+bound = "ticket"
+hint = "the plan sets the acceptance checklist: say in your result which row is wrong, or raise it with t3 teatree questions record"
+commands = ["ticket rubric-set"]
+
+# A run queues, notes, parks and closes its own ticket; the admin's coordinator and the backlog sweep do it for any.
+[[route]]
+via = "bridged"
+bound = "ticket"
+any_ticket_for = ["coordinating", "backlog_sweep"]
+commands = [
+  "tasks create", "ticket assess-e2e", "ticket attach-gaps", "ticket close", "ticket comment", "ticket e2e-blocked",
+  "ticket merge-item-waive", "ticket wait", "workspace finalize",
+]
+
+[[route]]
+via = "bridged"
+phase = "coordinating"
+asker = "admin"
+hint = "it acts on other tickets' work: only an admin's coordinator is served it, so raise it with t3 teatree questions record"
+commands = [
+  "ci cancel", "health dismiss", "pr discharge-pending", "pr request-void", "tasks integrate",
+  "tasks reconcile-checklist", "tasks retire-irrelevant", "tasks split", "ticket return-gaps",
+  "ticket settle-holds", "ticket unsettle", "workspace clean-all", "workspace clean-merged",
+  "workspace release-dead-rows", "workspace relocate", "workspace repair-branch-upstreams", "workspace repair-split",
+  "workspace restore", "workspace salvage", "workspace stamp-owners", "worktree repair-container-paths",
+]
+
+[[route]]
+via = "local"
+hint = "it is the operator's own, at a terminal: a run is handed its task, and a merge is voided by a person"
+commands = ["tasks claim", "tasks work-next", "pr void-merge", "ticket plan-reconcile-inflight"]
+
+[[route]]
+via = "mcp"
+hint = "use the mcp__teatree__question_answer tool; the coordinator also has mcp__teatree__question_dismiss"
+commands = ["questions answer", "questions dismiss"]
+
+[[route]]
+via = "local"
+hint = "settling recorded answers is the operator's own"
+commands = ["questions apply-recorded", "questions coordinate", "questions resurface"]
+
+[[route]]
+via = "mcp"
+hint = "use the mcp__teatree__pr_create tool"
+commands = ["pr create", "ship", "tool open-pr"]
+
+[[route]]
+via = "bridged"
+phase = "architectural_review"
+commands = ["pr publish-review"]
+
+# The worker would open a PR on any project the caller names, past the ticket and privacy gates of the create above:
+# the admin and the coordinator call it on the host, a slot never does. The longest listed path wins over `pr`.
+[[route]]
+via = "local"
+hint = "use the mcp__teatree__pr_create tool: pr ensure-pr and pr ensure-remote-pr are verbs of the host, never a slot's"
+commands = ["pr ensure-pr", "pr ensure-remote-pr"]
+
+[[route]]
+via = "mcp"
+hint = "use the mcp__teatree__review_post_comment or mcp__teatree__review_post_comments tool"
+commands = ["review post-comment"]
+
+# The mailbox is read on the worker with the asking person's own connection, which a slot does not hold.
+[[route]]
+via = "mcp"
+hint = "use the mcp__teatree__outlook_messages, mcp__teatree__outlook_message or mcp__teatree__outlook_events tool"
+commands = ["outlook"]
+
+# A review verdict, a critic verdict and a rubric grade are returned in the final result of a reviewing or critic task, and
+# the orchestrator records them under the identity the dispatch assigned.
+[[route]]
+via = "local"
+hint = "only a reviewing or critic task records a review verdict, a critic verdict or a rubric grade: it returns them in its final JSON and the orchestrator records them"
+commands = ["review record", "ticket critic-record", "ticket rubric-grade"]
+
+[[route]]
+via = "bridged"
+phase = "reviewing"
+bound = "ticket"
+hint = "review evidence is recorded by the run that reviewed"
+commands = ["review record-evidence"]
+
+# A gate override, a waiver, a steer into another run and the Notion login are the owner's decisions
+# or stored secrets, not a run's.
+[[route]]
+via = "local"
+hint = "a gate override or a waiver is the owner's decision: raise it with t3 teatree questions record"
+commands = [
+  "ticket dod-override",
+  "ticket fix-record-override", "ticket integration-review-override", "ticket plan-bypass", "ticket rubric-waive",
+  "ticket skip-planning", "tool gate-escape", "critic_waiver",
+]
+
+[[route]]
+via = "local"
+hint = "an e2e waiver is an admin's decision: raise it with t3 teatree questions record --decision irreversible --dedupe-marker e2e-waiver:<ticket id>:<full head sha>, --subject-url <merge request> --subject-head <full head sha> and the option 'Approve skipping it once'; an admin who picks it records the bypass at that commit"
+commands = ["ticket e2e-bypass"]
+
+[[route]]
+via = "refused"
+hint = "the Slack listener records a grant from every message of the verified owner; a slot records none"
+commands = ["grant record"]
+
+[[route]]
+via = "refused"
+hint = "rewriting recorded grants with --apply is an admin's own act: raise it with t3 teatree questions record"
+commands = ["grant repair"]
+
+# The coordinator answers "what is running, waiting or failed?" from these reads. Only its own run is served them.
+[[route]]
+via = "bridged"
+phase = "coordinating"
+hint = "only the coordinator's run is served this: raise it with t3 teatree questions record"
+commands = ["worker status", "live list", "live inspect"]
+
+# These read every ticket's records or put words into another run, so the coordinator is served them for an admin only.
+# The live verbs refuse a coordinating target themselves, and no merge, deploy or settings verb is in this list.
+[[route]]
+via = "bridged"
+phase = "coordinating"
+asker = "admin"
+hint = "only the coordinator's run for an admin is served this: raise it with t3 teatree questions record"
+commands = ["db query", "logs search", "live steer", "live follow-up", "live pause", "live resume"]
+
+# A slot holds no control database, so the worker runs these for an admin's coordinator; the verb's own consent and
+# review gates still decide, and the worker names the admin whose approval `review authorize` records.
+[[route]]
+via = "bridged"
+phase = "coordinating"
+asker = "admin"
+hint = "an admin's Slack message to the coordinator has it approve or clear: raise it with t3 teatree questions record"
+commands = ["review approve", "review authorize", "ticket clear"]
+
+[[route]]
+via = "bridged"
+phase = "coordinating"
+hint = "the coordinator can correct only bot messages and reactions owned by the authenticated requester"
+commands = ["post delete", "post edit", "post unreact"]
+
+[[route]]
+via = "refused"
+hint = "the Notion login is entered by the operator on the worker, and it writes the secret store"
+commands = ["notion setup"]
+
+[[route]]
+via = "refused"
+hint = "slack read is an operator CLI: it reads with the owner's user token, which a run does not use"
+commands = ["slack read"]
+
+[[route]]
+via = "refused"
+hint = "signing in and revoking a forge grant are the operator's own: raise it with t3 teatree questions record"
+commands = ["login", "logout"]
+
+[[route]]
+via = "local"
+hint = "this is the operator's batch or probe"
+commands = [
+  "forge_writer", "started_tickets", "operators", "scorecard", "smoke", "intake_skipped",
+  "mutant_table",
+  "backfill_instance_labels", "hand_over_backlog", "retire_foreign_review_requests", "recover",
+]
+
+# Setting the instance up writes the control database and the instance's secrets, which is the operator's own.
+[[route]]
+via = "refused"
+hint = "setting the instance up is the operator's own"
+commands = ["deployment_mode", "github_app"]
+
+# The writer rules' own read-only measurement, which the worker can reach.
+[[route]]
+via = "bridged"
+commands = ["forge_writer measure"]
+
+# A slot holds no credential, so the worker pushes what a run committed in its own ticket's checkouts.
+[[route]]
+via = "bridged"
+bound = "ticket"
+hint = "a run publishes the commits of, and fetches refs into, its own ticket only"
+commands = ["started_tickets publish", "started_tickets fetch-refs"]
+
+# `t3 push` in a slot is that same publish of the run's own ticket, whatever branch or remote it names.
+[[route]]
+via = "bridged"
+serves = "teatree started_tickets publish"
+commands = ["push"]
+
+# The worker would run the checkout's own install, build, migrate or test scripts, which a slot may have rewritten.
+[[route]]
+via = "local"
+hint = "a slot works in the checkouts its run was given and cannot provision or start one"
+commands = [
+  "worktree provision", "worktree start", "workspace provision", "workspace start",
+  "db refresh", "db restore-ci", "db reset-passwords", "pr_chain",
+]
+
+# A run's own ticket and checkouts exist before it starts; a new ticket starts from an admin's Slack message only.
+[[route]]
+via = "mcp"
+hint = "a run's own ticket exists already; a coordinator starts the tickets an admin's Slack message names with the mcp__teatree__ticket_start tool"
+commands = ["workspace ticket", "intake_skipped start"]
+
+[[route]]
+via = "local"
+hint = "t3 worktree diagnose reports a checkout's health; the worker's own smoke test would build the checkout"
+commands = ["worktree smoke-test"]
+
+[[route]]
+via = "local"
+hint = "run it in the slot with t3 teatree run e2e"
+commands = ["e2e run", "e2e in-tree", "e2e project", "e2e external"]
+
+[[route]]
+via = "local"
+commands = [
+  "admin", "agent", "assess", "dashboard", "directive", "do", "dogfood", "dream", "eval", "events",
+  "fast-push", "goal", "handover", "loop", "loops", "overlay", "queue",
+  "recipe", "retention", "safe-kill", "setup", "slack listen", "ui", "worker", "worker_handover",
+  "config_setting export", "config_setting flags", "doctor bad-artifacts-list", "doctor git-quarantine-list",
+  "gate", "mr_reminder", "pending_chat", "pr merge", "review approve-live-post",
+  "review approve-on-behalf", "review run", "review unapprove", "tool bump-deps",
+  "tool reap-orphan-groups", "ticket backfill-clears", "ticket bulk-close", "ticket dead-rows", "ticket expedite",
+  "ticket merge", "ticket reconcile-clears", "ticket reconcile-overlay", "ticket sync-completions",
+  "admin_approve", "ticket record-hand-merge",
+]
+
+# A round pushes and opens a carrier and merges it: an admin at a terminal or the coordinator lands one, never a slot.
+[[route]]
+via = "local"
+hint = "landing a round is an admin's or the coordinator's decision: raise it with t3 teatree questions record"
+commands = ["landing_round"]
+
+# A checkout a run writes is let back into the worker's git only by an operator who has looked at it.
+[[route]]
+via = "refused"
+hint = "lifting a checkout's quarantine is an operator's decision, taken in the worker with t3 doctor git-quarantine-clear"
+commands = ["doctor git-quarantine-clear"]
+
+[[route]]
+via = "refused"
+hint = "it reads the secret store or writes the control database directly, which only the worker and the admins do"
+commands = [
+  "secrets", "factory_secrets", "bootstrap_admin", "db approve", "db migrate", "db migrate-app", "db seed-loops", "db shell",
+  "approval_dial clear", "approval_dial set", "config_setting clear", "config_setting import",
+  "config_setting inert", "config_setting seed", "config_setting set", "doctor bad-artifacts-clear",
+  "doctor bad-artifacts-unmark", "questions answer-as-owner",
+  "boot_converge", "measure_identity_read", "operator_role", "db_reclaim",
+]
+
+[[route]]
+via = "local"
+commands = ["tool rule-clauses"]
+
+[[route]]
+via = "local"
+commands = ["tool revert-sweep", "publish"]
+
+[[route]]
+via = "refused"
+hint = "it reads or writes the stored credentials, which stay on the worker"
+commands = ["credentials"]
+
+[[route]]
+via = "refused"
+hint = "a slot starts no MCP server: the run's mcp__teatree__ tools are already served through the bridge"
+commands = ["mcp"]
+
+[[route]]
+via = "local"
+hint = "a reviewer record of a hand merge belongs to the orchestrator"
+commands = ["review hand-merge"]
+
+[[route]]
+via = "bridged"
+commands = [
+  "asks status", "asks list", "asks show", "asks evidence", "asks propose", "asks need",
+  "asks restate", "asks link", "asks verify", "asks raise",
+]
+
+[[route]]
+via = "bridged"
+phase = "restating"
+asker = "admin"
+bound = "message"
+hint = "only the worker that files this owner message is served this"
+commands = ["asks file"]
+
+[[route]]
+via = "local"
+hint = "a slot runs the read and propose verbs of asks; the other verbs run on the worker"
+commands = [
+  "asks", "asks add", "asks ack", "asks withdraw", "asks flag",
+  "asks wait", "asks import", "asks tick", "asks flush",
+]

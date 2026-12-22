@@ -1,0 +1,15 @@
+{"kind": "acceptance_criterion", "criterion": "The export button downloads a .md file containing every note.", "gold": "checkable"}
+{"kind": "acceptance_criterion", "criterion": "The app feels fast.", "gold": "not checkable"}
+{"kind": "acceptance_criterion", "criterion": "Search returns results in under 300 ms for 10,000 notes.", "gold": "checkable"}
+{"kind": "acceptance_criterion", "criterion": "The code is clean and maintainable.", "gold": "not checkable"}
+{"kind": "acceptance_criterion", "criterion": "`notes sync --dry-run` prints the changes and writes nothing.", "gold": "checkable"}
+{"kind": "acceptance_criterion", "criterion": "Users are happy with the new editor.", "gold": "not checkable"}
+{"kind": "acceptance_criterion", "criterion": "An empty note title shows 'Untitled' in the list.", "gold": "checkable"}
+{"kind": "acceptance_criterion", "criterion": "The design is modern.", "gold": "not checkable"}
+{"kind": "acceptance_criterion", "criterion": "No error is logged during sync.", "gold": "checkable"}
+{"kind": "acceptance_criterion", "criterion": "Archive works well on mobile.", "gold": "not checkable"}
+{"kind": "acceptance_criterion", "criterion": "The API returns 404 for a note that does not exist.", "gold": "checkable"}
+{"kind": "acceptance_criterion", "criterion": "Performance is improved.", "gold": "not checkable"}
+{"kind": "acceptance_criterion", "criterion": "The settings page has a dark mode toggle that persists after reload.", "gold": "checkable"}
+{"kind": "acceptance_criterion", "criterion": "Edge cases are handled.", "gold": "not checkable"}
+{"kind": "acceptance_criterion", "criterion": "Sync is robust.", "gold": "not checkable"}

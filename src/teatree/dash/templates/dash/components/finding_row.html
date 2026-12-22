@@ -1,0 +1,23 @@
+{% load ac_ui dash_components dash_format %}{% if variant == "notice" %}<div data-component="finding_row" data-object="finding" data-variant="notice">{% ac_notice tone=tone|default:"danger" %}{{ text }}{% endac_notice %}</div>{% elif variant == "issue" or variant == "incident" %}
+<li data-component="finding_row" data-object="finding" {% if variant == "issue" %}data-variant="issue"{% else %}data-variant="incident"{% endif %}{% if row.severity|tone == "danger" %} data-ui-attention tabindex="-1"{% endif %}>
+  {% if variant == "issue" %}
+  <div class="dash-list-main"><p>{{ row.summary }}</p>{% if row.evidence_url %}<p class="dash-note"><a href="{{ row.evidence_url }}" target="_blank" rel="noopener">See what was found</a></p>{% endif %}</div>
+  {% else %}
+  <div class="dash-list-main"><p>{{ row.kind|setting_label }}: <code>{{ row.cause }}</code></p>
+    <p class="dash-note">For {{ row.observed_for }}, last seen {{ row.last_seen|ago }}. {% if row.action_at %}TeaTree did this {{ row.action_at|ago }}: {{ row.last_action }}.{% else %}Nothing was done about it yet.{% endif %}{% if row.action_ticket_id %} <a href="{% url 'dash:board_lifecycle' %}?focus={{ row.action_ticket_id }}#card-{{ row.action_ticket_id }}">Open the repair ticket</a>{% endif %}</p></div>
+  {% endif %}
+  {% if row.severity %}{% ac_badge row.severity|severity_words row.severity %}{% endif %}
+</li>
+{% elif variant == "stopped" %}
+<li data-component="finding_row" data-object="finding" data-variant="stopped" data-ui-attention tabindex="-1">
+  <div class="dash-list-main"><p>TeaTree stands still: no worker runs, so no loop and no agent starts.</p><p class="dash-note">Start the worker again on its server. What each loop does is on <a href="{% url 'dash:loops' %}">Loops</a>.</p></div>
+  {% ac_badge "Broken" "danger" %}
+</li>
+{% elif variant == "source" %}
+<div data-component="finding_row" data-object="finding" data-variant="source"><dt>{{ row.name }}</dt><dd>{% if row.status == "unobserved" %}nothing in the last 24 hours{% elif row.last_seen %}{{ row.last_seen|ago }}{% else %}not known{% endif %}{% if row.status == "degraded" %}, but the record has gaps{% elif row.status == "stale" %}, longer than usual{% endif %}</dd></div>
+{% elif variant == "count" %}
+<p id="live-incident-count" data-component="finding_row" data-object="finding" data-variant="count">
+  {% if telemetry.error %}Whether something is wrong could not be read.{% elif telemetry.incidents %}{{ telemetry.incidents|length }} problem{{ telemetry.incidents|length|pluralize }} need{{ telemetry.incidents|length|pluralize:"s," }} attention.{% else %}No problem is known.{% endif %}
+  <a href="{% url 'dash:health' %}">See Health</a>
+</p>
+{% endif %}

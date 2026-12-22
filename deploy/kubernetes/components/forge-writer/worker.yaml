@@ -1,0 +1,90 @@
+# The forge writer beside the worker: the one process that sends forge API writes, with the GitHub App's key and the
+# approval consents the worker never mounts. The worker reaches it over a socket in the pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  template:
+    spec:
+      containers:
+        - name: worker
+          env:
+            - name: FACTORY_FORGE_WRITER_SOCKET
+              value: /run/factory-forge-writer/writer.sock
+          volumeMounts:
+            - name: forge-writer-socket
+              mountPath: /run/factory-forge-writer
+        - name: forge-writer
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: forge-writer
+            - name: FACTORY_FORGE_WRITER_SOCKET
+              value: /run/factory-forge-writer/writer.sock
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+            # Runs write the checkouts; this role reads none, so an empty folder covers them.
+            - name: no-checkouts
+              mountPath: /home/factory/workspace
+            - name: control-db
+              mountPath: /var/lib/teatree/control-db
+            - name: forge-writer-state
+              mountPath: /var/lib/factory-forge-writer
+            - name: secrets-forge-writer
+              mountPath: /run/factory-secrets
+              readOnly: true
+            - name: forge-writer-socket
+              mountPath: /run/factory-forge-writer
+            - name: github-read-token
+              mountPath: /run/factory-github-read-token
+      volumes:
+        - name: no-checkouts
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: secrets-forge-writer
+          projected:
+            # Each file root:1001, mode 0440 (288): readable by the pod's group, by no one else.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-secrets
+                  optional: true
+                  items:
+                    - key: factory-control-db-url
+                      path: factory-control-db-url
+                    - key: factory-github-app-private-key
+                      path: factory-github-app-private-key
+                    - key: factory-gitlab-bot-token
+                      path: factory-gitlab-bot-token
+                    - key: factory-slack-bot-token
+                      path: factory-slack-bot-token
+              - secret:
+                  name: factory-personal-github
+                  optional: true
+              - secret:
+                  name: factory-personal-gitlab
+                  optional: true
+              - secret:
+                  name: factory-personal-gitlab-consent
+                  optional: true
+        - name: forge-writer-state
+          persistentVolumeClaim:
+            claimName: forge-writer-state
+        - name: forge-writer-socket
+          emptyDir: {}

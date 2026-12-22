@@ -1,0 +1,15 @@
+{"kind": "completion_claim", "note": "Fixed the race in the cache warmer; the test now passes on CI.", "gold": "claims done"}
+{"kind": "completion_claim", "note": "I'm looking into the flaky test.", "gold": "no claim"}
+{"kind": "completion_claim", "note": "Merged #210, the export is live.", "gold": "claims done"}
+{"kind": "completion_claim", "note": "Next I'll add the migration.", "gold": "no claim"}
+{"kind": "completion_claim", "note": "The build still fails on Windows.", "gold": "no claim"}
+{"kind": "completion_claim", "note": "Done.", "gold": "claims done"}
+{"kind": "completion_claim", "note": "Should be fixed now?", "gold": "unclear"}
+{"kind": "completion_claim", "note": "Added tests for the parser and they all pass locally.", "gold": "claims done"}
+{"kind": "completion_claim", "note": "Plan: 1) rename the setting 2) update the docs.", "gold": "no claim"}
+{"kind": "completion_claim", "note": "The feature is in, except for the CSV export.", "gold": "claims done"}
+{"kind": "completion_claim", "note": "Couldn't reproduce the crash.", "gold": "no claim"}
+{"kind": "completion_claim", "note": "Deployed to staging, waiting for QA.", "gold": "claims done"}
+{"kind": "completion_claim", "note": "This pull request resolves #33.", "gold": "claims done"}
+{"kind": "completion_claim", "note": "Thanks for the review!", "gold": "no claim"}
+{"kind": "completion_claim", "note": "I think the fix might work, but I have not run it yet.", "gold": "no claim"}

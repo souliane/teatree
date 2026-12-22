@@ -1,0 +1,226 @@
+# The admin pod: init prepares the volumes and the control database once per rollout, then the admin and dashboard
+# serve on 8000 (the secret-writer component adds the writer of people's own secrets beside it). Init and admin run
+# git over volumes the worker writes, so both get the git guard (the entrypoint refuses to start without it). Init also
+# makes the run signing key pair and stages the seed homes the run pods copy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: admin
+spec:
+  replicas: 1
+  # One admin at a time: the old pod stops before the new one's init migrates.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: admin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: teatree
+        app.kubernetes.io/component: admin
+    spec:
+      serviceAccountName: admin
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's own account by number (teatree.deploy_layout.IMAGE_UID), so the kubelet can tell it is not root.
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        # The pod's group owns its secret files and sockets; every container reads them through it.
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: init
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: init
+            - name: PATH
+              value: /src/deploy/image/priv-bin:/opt/factory/venv/bin:/opt/factory/clis/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/factory/.local/bin
+            - name: GIT_CONFIG_COUNT
+              value: "2"
+            - name: GIT_CONFIG_KEY_0
+              value: core.fsmonitor
+            - name: GIT_CONFIG_VALUE_0
+              value: "false"
+            - name: GIT_CONFIG_KEY_1
+              value: core.hooksPath
+            - name: GIT_CONFIG_VALUE_1
+              value: /usr/local/share/factory-git-guard/hooks
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+            - name: control-db
+              mountPath: /var/lib/teatree/control-db
+            - name: secrets-init
+              mountPath: /run/factory-secrets
+              readOnly: true
+            - name: agent-state
+              mountPath: /run/factory-agent-trust
+              subPath: trust
+            - name: agent-state
+              mountPath: /opt/factory/init-homes
+              subPath: init-homes
+      containers:
+        - name: admin
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: admin
+            - name: PATH
+              value: /src/deploy/image/priv-bin:/opt/factory/venv/bin:/opt/factory/clis/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/factory/.local/bin
+            - name: GIT_CONFIG_COUNT
+              value: "2"
+            - name: GIT_CONFIG_KEY_0
+              value: core.fsmonitor
+            - name: GIT_CONFIG_VALUE_0
+              value: "false"
+            - name: GIT_CONFIG_KEY_1
+              value: core.hooksPath
+            - name: GIT_CONFIG_VALUE_1
+              value: /usr/local/share/factory-git-guard/hooks
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+            - name: control-db
+              mountPath: /var/lib/teatree/control-db
+            - name: secrets-admin
+              mountPath: /run/factory-secrets
+              readOnly: true
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: home
+        - name: control-db
+          persistentVolumeClaim:
+            claimName: control-db
+        - name: agent-state
+          persistentVolumeClaim:
+            claimName: agent-state
+        # Per container, the secrets its role reads (teatree.secret_store.secret_mounts), one file per id; any may be absent.
+        - name: secrets-init
+          projected:
+            # Each file root:1001, mode 0440 (288): readable by the pod's group, by no one else.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-secrets
+                  optional: true
+                  items:
+                    - key: factory-control-db-url
+                      path: factory-control-db-url
+                    - key: factory-github-bot-token
+                      path: factory-github-bot-token
+                    - key: factory-gitlab-bot-token
+                      path: factory-gitlab-bot-token
+                    - key: factory-skill-source-key
+                      path: factory-skill-source-key
+                    - key: factory-skill-source-known-hosts
+                      path: factory-skill-source-known-hosts
+                    - key: factory-slack-app-token
+                      path: factory-slack-app-token
+                    - key: factory-slack-bot-token
+                      path: factory-slack-bot-token
+        - name: secrets-admin
+          projected:
+            # Each file root:1001, mode 0440 (288): readable by the pod's group, by no one else.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-secrets
+                  optional: true
+                  items:
+                    - key: factory-control-db-url
+                      path: factory-control-db-url
+                    - key: factory-github-bot-token
+                      path: factory-github-bot-token
+                    - key: factory-github-hook-webhook-secret
+                      path: factory-github-hook-webhook-secret
+                    - key: factory-github-oauth-client-secret
+                      path: factory-github-oauth-client-secret
+                    - key: factory-gitlab-bot-token
+                      path: factory-gitlab-bot-token
+                    - key: factory-gitlab-oauth-client-secret
+                      path: factory-gitlab-oauth-client-secret
+                    - key: factory-notion-token
+                      path: factory-notion-token
+                    - key: factory-outlook-client-id
+                      path: factory-outlook-client-id
+                    - key: factory-outlook-client-secret
+                      path: factory-outlook-client-secret
+                    - key: factory-outlook-tenant-id
+                      path: factory-outlook-tenant-id
+                    - key: factory-sentry-token
+                      path: factory-sentry-token
+                    - key: factory-slack-app-token
+                      path: factory-slack-app-token
+                    - key: factory-slack-bot-token
+                      path: factory-slack-bot-token
+                    - key: factory-slack-oauth-client-id
+                      path: factory-slack-oauth-client-id
+                    - key: factory-slack-oauth-client-secret
+                      path: factory-slack-oauth-client-secret
+              - secret:
+                  name: factory-personal-gitlab-consent
+                  optional: true
+              # After factory-secrets: what the Connect GitHub page stored wins over the same id put in by hand.
+              - secret:
+                  name: factory-sign-in
+                  optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: admin
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: admin
+spec:
+  selector:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: admin
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

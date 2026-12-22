@@ -1,0 +1,9 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Pull requests{% endblock %}
+{% block content %}
+  {% ac_poll prs_url id="pr-board" every=4 %}{% include "dash/sections/pr_columns.html" %}{% endac_poll %}
+  {% ac_section "How fast it goes" id="factory-speed" %}{% include "dash/components/mr.html" with variant="speed" summary=merge_summary %}{% endac_section %}
+  {% ac_dialog "Ticket" id="ticket-panel" side=True panel="drawer" data_test="ticket-panel" %}{% endac_dialog %}
+{% endblock %}
+{% block extra_head %}{% include "dash/sections/board_drawer_js.html" %}{% endblock %}

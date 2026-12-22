@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The `uv` a run pod finds first on its PATH: `uv run ruff ...` and `uv run ty ...` run the pod's own wrapper.
+real="${FACTORY_AGENT_REAL_UV:-/usr/local/bin/uv}"
+if [ "${1:-}" = run ]; then
+    for ((i = 2; i <= $#; i++)); do
+        case "${!i}" in
+            --no-sync | --frozen | --locked | --offline | --no-dev | --all-extras | --exact | --inexact | --active | -q | --quiet | -v | --verbose | --*=*) continue ;;
+            --group | --extra | --with | --with-editable | --with-requirements | --project | --directory | --package | --python | -p | --env-file)
+                i=$((i + 1))
+                continue
+                ;;
+            ruff | ty) exec "$real" "${@:1:i-1}" "$(dirname "$0")/${!i}" "${@:i+1}" ;;
+        esac
+        break
+    done
+fi
+exec "$real" "$@"

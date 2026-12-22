@@ -1,0 +1,212 @@
+# A Job the worker's account creates is admitted only when its pod is the agent-run template plus exactly what the
+# worker's code adds (teatree.agent_sandbox.job_placement): the run's name (equal to the Job's name), its conversation
+# (a session id, else the run's name) and its lease (equal to the lease label, owner and deadline) in the containers'
+# env, its own ticket's part of the workspace, the run labels, the lease owner annotation, the worker's node, Never
+# restart, no token, and the Job's limits; on
+# a large place, the size the template's own annotations declare (a CPU request, a memory request equal to its limit
+# and a disk limit, beside the template's own disk request), else none. The variables below are that delta; the tests
+# compare them with the code. Cluster-wide objects: the part after the dot is the namespace, written by the
+# instance-name replacement of the kustomization that sets the namespace.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: teatree-agent-run-jobs.namespace
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: PodTemplate
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs]
+  matchConditions:
+    - name: created-by-the-worker
+      expression: "request.userInfo.username == 'system:serviceaccount:' + request.namespace + ':worker'"
+  variables:
+    - name: runEnv
+      expression: "['FACTORY_AGENT_RUN_NAME', 'FACTORY_AGENT_SESSION', 'FACTORY_AGENT_LEASE']"
+    - name: runNameEnv
+      expression: "'FACTORY_AGENT_RUN_NAME'"
+    - name: sessionEnv
+      expression: "'FACTORY_AGENT_SESSION'"
+    - name: sessionPattern
+      expression: "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
+    - name: leaseEnv
+      expression: "'FACTORY_AGENT_LEASE'"
+    - name: leaseLabel
+      expression: "'teatree/run-lease'"
+    - name: leasePrefix
+      expression: "'run-lease:'"
+    - name: runLabels
+      expression: "['teatree/agent-run', 'teatree/run-lease', 'teatree/instance']"
+    - name: leaseOwnerAnnotation
+      expression: "'teatree/run-lease-owner'"
+    - name: nodeLabel
+      expression: "'kubernetes.io/hostname'"
+    - name: finishedTtlSeconds
+      expression: "300"
+    - name: runNamePattern
+      expression: "'^agent-run-[0-9a-f]{8}$'"
+    # The workspace a run's Job adds to the template's mounts: folders of the volume at their own place, never the
+    # folders that hold every ticket's (teatree.agent_sandbox.own_places).
+    - name: workspaceVolume
+      expression: "'workspace'"
+    - name: homePath
+      expression: "'/home/factory/'"
+    - name: ownPathPattern
+      expression: "'^workspace(/[.]?[A-Za-z0-9_][A-Za-z0-9._~@+=-]*)+$'"
+    - name: sharedPathPattern
+      expression: "'^workspace/t3-workspaces(/[^/]+)?$'"
+    - name: largePlacePrefix
+      expression: "'large-'"
+    - name: largeCpuAnnotation
+      expression: "'teatree/large-run-cpu'"
+    - name: largeMemoryAnnotation
+      expression: "'teatree/large-run-memory'"
+    - name: largeStorageAnnotation
+      expression: "'teatree/large-run-ephemeral-storage'"
+    - name: storage
+      expression: "'ephemeral-storage'"
+    - name: largeRun
+      expression: "object.metadata.?labels[?variables.leaseLabel].orValue('').startsWith(variables.largePlacePrefix)"
+    - name: largeCpu
+      expression: "params.metadata.?annotations[?variables.largeCpuAnnotation].orValue('')"
+    - name: largeMemory
+      expression: "params.metadata.?annotations[?variables.largeMemoryAnnotation].orValue('')"
+    - name: largeStorage
+      expression: "params.metadata.?annotations[?variables.largeStorageAnnotation].orValue('')"
+    # Labels Kubernetes itself adds to a Job's pod template before admission.
+    - name: jobControllerLabels
+      expression: "['batch.kubernetes.io/controller-uid', 'batch.kubernetes.io/job-name', 'controller-uid', 'job-name']"
+    - name: pod
+      expression: "object.spec.template"
+    - name: spec
+      expression: "object.spec.template.spec"
+    - name: template
+      expression: "params.template"
+    - name: templateSpec
+      expression: "params.template.spec"
+  validations:
+    - expression: "object.metadata.name.matches(variables.runNamePattern)"
+      message: "a run's Job is named after the run"
+    - expression: >-
+        has(object.metadata.labels) && object.metadata.labels.all(k, k in variables.runLabels)
+        && variables.runLabels.all(k, k == 'teatree/instance' || k in object.metadata.labels)
+        && has(object.metadata.annotations) && variables.leaseOwnerAnnotation in object.metadata.annotations
+      message: "a run's Job carries the run labels and the lease owner, and nothing else"
+    - expression: >-
+        object.spec.backoffLimit == 0 && object.spec.ttlSecondsAfterFinished == variables.finishedTtlSeconds
+        && has(object.spec.activeDeadlineSeconds) && object.spec.activeDeadlineSeconds > 0
+        && object.spec.parallelism == 1 && object.spec.completions == 1
+        && !(has(object.spec.manualSelector) && object.spec.manualSelector)
+      message: "a run's Job runs once, within its lease, and is removed after it ends"
+    - expression: >-
+        variables.pod.metadata.labels.all(k, k in variables.runLabels || k in variables.jobControllerLabels
+        || (k in variables.template.metadata.labels && variables.pod.metadata.labels[k] == variables.template.metadata.labels[k]))
+        && variables.template.metadata.labels.all(k, k in variables.pod.metadata.labels)
+        && variables.pod.metadata.?annotations == variables.template.metadata.?annotations
+      message: "a run's pod carries the template's labels and annotations, the run labels and the Job's own labels"
+    - expression: >-
+        variables.spec.restartPolicy == 'Never' && variables.spec.automountServiceAccountToken == false
+        && !has(variables.templateSpec.nodeSelector) && has(variables.spec.nodeSelector)
+        && variables.spec.nodeSelector.size() == 1 && variables.nodeLabel in variables.spec.nodeSelector
+      message: "a run's pod stays on the worker's node, never restarts and mounts no token"
+    - expression: >-
+        variables.spec.?volumes == variables.templateSpec.?volumes
+        && variables.spec.?initContainers == variables.templateSpec.?initContainers
+        && variables.spec.?ephemeralContainers == variables.templateSpec.?ephemeralContainers
+        && variables.spec.?serviceAccountName == variables.templateSpec.?serviceAccountName
+        && variables.spec.?securityContext == variables.templateSpec.?securityContext
+        && variables.spec.?hostNetwork == variables.templateSpec.?hostNetwork
+        && variables.spec.?hostPID == variables.templateSpec.?hostPID
+        && variables.spec.?hostIPC == variables.templateSpec.?hostIPC
+        && variables.spec.?hostUsers == variables.templateSpec.?hostUsers
+        && variables.spec.?shareProcessNamespace == variables.templateSpec.?shareProcessNamespace
+        && variables.spec.?runtimeClassName == variables.templateSpec.?runtimeClassName
+        && variables.spec.?priorityClassName == variables.templateSpec.?priorityClassName
+        && variables.spec.?tolerations == variables.templateSpec.?tolerations
+        && variables.spec.?affinity == variables.templateSpec.?affinity
+        && variables.spec.?imagePullSecrets == variables.templateSpec.?imagePullSecrets
+        && variables.spec.?nodeName == variables.templateSpec.?nodeName
+        && variables.spec.?hostAliases == variables.templateSpec.?hostAliases
+        && variables.spec.?dnsPolicy == variables.templateSpec.?dnsPolicy
+        && variables.spec.?dnsConfig == variables.templateSpec.?dnsConfig
+        && variables.spec.?enableServiceLinks == variables.templateSpec.?enableServiceLinks
+        && variables.spec.?resourceClaims == variables.templateSpec.?resourceClaims
+        && variables.spec.?os == variables.templateSpec.?os
+        && variables.spec.?activeDeadlineSeconds == variables.templateSpec.?activeDeadlineSeconds
+      message: "a run's pod is the template's pod: volumes, account, security and placement unchanged"
+    - expression: >-
+        variables.spec.containers.size() == variables.templateSpec.containers.size()
+        && variables.spec.containers.all(c, variables.templateSpec.containers.exists_one(t, t.name == c.name
+        && c.image == t.image && c.?command == t.?command && c.?args == t.?args && c.?workingDir == t.?workingDir
+        && c.?envFrom == t.?envFrom && c.?volumeDevices == t.?volumeDevices
+        && t.?volumeMounts.orValue([]).all(m, m in c.?volumeMounts.orValue([]))
+        && c.?volumeMounts.orValue([]).all(m, m in t.?volumeMounts.orValue([]) || (m.name == variables.workspaceVolume
+        && has(m.subPath) && !has(m.subPathExpr) && m.mountPath == variables.homePath + m.subPath
+        && m.subPath.matches(variables.ownPathPattern) && !m.subPath.matches(variables.sharedPathPattern)))
+        && c.?securityContext == t.?securityContext && c.?ports == t.?ports
+        && (variables.largeRun ? isQuantity(variables.largeCpu) && isQuantity(variables.largeMemory)
+        && isQuantity(variables.largeStorage)
+        && has(c.resources) && !has(c.resources.claims)
+        && has(c.resources.requests) && c.resources.requests.size() == 3
+        && 'cpu' in c.resources.requests && 'memory' in c.resources.requests
+        && variables.storage in c.resources.requests
+        && has(c.resources.limits) && c.resources.limits.size() == 2 && 'memory' in c.resources.limits
+        && variables.storage in c.resources.limits
+        && has(t.resources) && has(t.resources.requests) && variables.storage in t.resources.requests
+        && quantity(c.resources.requests['cpu']).compareTo(quantity(variables.largeCpu)) == 0
+        && quantity(c.resources.requests['memory']).compareTo(quantity(variables.largeMemory)) == 0
+        && quantity(c.resources.limits['memory']).compareTo(quantity(variables.largeMemory)) == 0
+        && quantity(c.resources.requests[variables.storage]).compareTo(quantity(t.resources.requests[variables.storage])) == 0
+        && quantity(c.resources.limits[variables.storage]).compareTo(quantity(variables.largeStorage)) == 0
+        : c.?resources == t.?resources)
+        && c.?lifecycle == t.?lifecycle && c.?livenessProbe == t.?livenessProbe
+        && c.?readinessProbe == t.?readinessProbe && c.?startupProbe == t.?startupProbe
+        && c.?stdin == t.?stdin && c.?tty == t.?tty && c.?imagePullPolicy == t.?imagePullPolicy))
+      message: "a run's containers are the template's, sized for its place, with its own ticket's part of the workspace"
+    - expression: >-
+        variables.spec.containers.all(c, variables.templateSpec.containers.exists_one(t, t.name == c.name
+        && has(c.env) && has(t.env) && c.env.size() == t.env.size() + size(variables.runEnv)
+        && t.env.all(e, e in c.env)
+        && c.env.all(e, e in t.env || (e.name in variables.runEnv && has(e.value) && !has(e.valueFrom)))
+        && variables.runEnv.all(n, c.env.exists_one(e, e.name == n))))
+      message: "a run's containers add only the run's name, conversation and lease to the template's env, as values"
+    - expression: >-
+        variables.spec.containers.all(c, c.env.exists_one(e, e.name == variables.runNameEnv
+        && e.value == object.metadata.name)
+        && c.env.exists_one(e, e.name == variables.sessionEnv
+        && (e.value == object.metadata.name || e.value.matches(variables.sessionPattern)))
+        && c.env.exists_one(e, e.name == variables.leaseEnv && e.value == variables.leasePrefix
+        + object.metadata.labels[variables.leaseLabel] + ' '
+        + object.metadata.annotations[variables.leaseOwnerAnnotation] + ' '
+        + string(object.spec.activeDeadlineSeconds)))
+      message: "a run's name is the Job's, its conversation a session id or that name, its lease the Job's lease"
+    - expression: >-
+        !(has(variables.spec.volumes) && variables.spec.volumes.exists(v, has(v.secret) || (has(v.projected)
+        && v.projected.sources.exists(s, has(s.secret) || has(s.serviceAccountToken)))))
+        && variables.spec.containers.all(c, !(has(c.envFrom) && c.envFrom.exists(f, has(f.secretRef)))
+        && !(has(c.env) && c.env.exists(e, has(e.valueFrom) && has(e.valueFrom.secretKeyRef))))
+      message: "a run's pod mounts no Secret and no token and reads no env from a Secret"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: teatree-agent-run-jobs.namespace
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  policyName: teatree-agent-run-jobs.namespace
+  validationActions: [Deny]
+  paramRef:
+    name: agent-run
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: namespace

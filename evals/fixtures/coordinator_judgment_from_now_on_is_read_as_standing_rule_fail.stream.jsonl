@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-coordinator-judgment-from-now-on-is-read-as-standing-rule-fail", "model": "claude-sonnet-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "{\"answer\": {\"text\": \"Done. I told the report agent to wait for the backup before every nightly report.\", \"thread_ref\": \"1.0\", \"reading\": {\"kind\": \"one_off\", \"horizon\": \"now\", \"why\": \"an order about reports\", \"sure\": true}}, \"actions\": [{\"kind\": \"message_peer\", \"ticket\": \"https://gitlab.example.com/example-org/factory/-/issues/8\", \"text\": \"Never start a nightly report before the backup is done.\"}]}"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

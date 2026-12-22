@@ -1,0 +1,369 @@
+"""Re-dispatch stuck non-terminal tickets — the drain, hard-bounded.
+
+Two populations freeze the factory, and one sweep drains both.
+
+A **frozen** ticket sits in a non-terminal state with ZERO open tasks, no open PR,
+and no recent activity: its FSM reads ``work_started``/``plan_recorded``/… but nothing is
+scheduled to advance it, and the report-only stale scanner never re-dispatches.
+
+A **failing** ticket is not idle at all: its latest attempt for the implied phase
+FAILED and nothing is in flight, so it churns rather than stops and an idle
+threshold can never reach it. Both roles are covered — the failing population is
+dominated by the ``reviewing`` phase, which lives on REVIEWER tickets, and those sit
+at ``not_started`` until ``review_delivered``, so their implied phase comes from their
+own most recent task rather than from a state map. A delivered review is in the failing
+population too once a push re-armed it and that review failed. A failure whose phase output
+DEMONSTRABLY LANDED is excluded: it is a dead artifact, and re-running it is the
+already-done redispatch flood the ``transient_requeue`` sweep retires it to avoid.
+
+Neither class reaches a ticket whose NEWEST task an operator CANCELLED. A
+cancel leaves exactly the shape both predicates match — non-terminal, nothing in
+flight, a failed newest attempt — so the sweep would re-queue the same phase on the next
+tick and undo the decision. Anything the pipeline does afterwards is a newer task, which is
+the "something changed" that puts the ticket back in play.
+
+The re-dispatch is HARD-BOUNDED by the work budget and the lease-reap bound, on ONE path for
+both classes: a ticket-phase at its iteration cap, stalled on two consecutive
+identical failures, or stalled on two consecutive failures of the same NAMED
+DETERMINISTIC :class:`FailureKind`, is NOT re-dispatched and is reported through
+the factory health surface. The named-cause stall is
+what stops a repair storm: re-dispatching into a deterministic defect reproduces it,
+while an environmental fault is the environment's and stays retryable up to the cap.
+A ticket with an open task is already being worked and is left alone.
+
+A reviewer re-dispatch mints nothing unless
+:func:`~teatree.core.models.ticket_external_review.reviewer_dispatch_decline` says a
+review is still owed.
+
+Lives in ``teatree.loop`` (orchestration): it composes the ``core`` ticket-
+scheduling methods with the ``core`` repair-loop budget over a housekeeping sweep.
+"""
+
+import logging
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from django.db.models import Count, Exists, OuterRef, Q
+from django.utils import timezone
+
+from teatree.core.factory.phase_task_mint import create_phase_task
+from teatree.core.factory.stuck_ticket_halt import record_ticket_halt, ticket_halt_is_current
+from teatree.core.factory.ticket_next_step import budget_halt_reason as _budget_halt_reason
+from teatree.core.factory.ticket_next_step import schedule_for_state as _schedule_for_state
+from teatree.core.intake.fix_first import AUTHOR_STATE_PHASE, stuck_idle_hours, ticket_last_activity
+from teatree.core.intake.ticket_carry_on import CarryOn, carry_on
+from teatree.core.managers_task_claim import redispatch_window
+from teatree.core.modelkit.phases import normalize_phase, phase_spellings
+from teatree.core.modelkit.task_failure_taxonomy import FailureKind
+from teatree.core.models import PlanArtifact, PullRequest, Task, TaskAttempt, TaskPart, Ticket
+from teatree.core.models.errors import InvalidTransitionError
+from teatree.core.models.newest_task import newest_of
+from teatree.core.models.phase_landing import phase_landing_evidence
+from teatree.core.models.review_target import review_target_for_task
+from teatree.core.models.self_review import SelfReview
+from teatree.core.models.shipping_hold import is_shipping_held
+from teatree.core.models.task_repair_queries import ticket_phase_observations
+from teatree.core.models.ticket_external_review import (
+    ReviewDeclined,
+    live_tickets,
+    read_review_pr_state,
+    reviewer_candidates,
+    reviewer_dispatch_decline,
+    reviewer_phase_admission_decline,
+    schedule_external_review,
+)
+from teatree.core.models.ticket_review_admission import preread_admission_facts
+from teatree.core.models.ticket_worktree_checks import dispatch_worktree_path
+from teatree.utils import git
+from teatree.utils.run import CommandFailedError
+
+logger = logging.getLogger(__name__)
+
+#: Attempt outcomes that mean the phase's last run did not succeed (the explicit
+#: discriminator, so an envelope refusal recorded with ``exit_code=0`` still counts).
+_FAILED_OUTCOMES = frozenset({TaskAttempt.Outcome.REFUSAL, TaskAttempt.Outcome.CRASH})
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """One ticket-phase the sweep may re-dispatch — the unit both classes reduce to."""
+
+    ticket: Ticket
+    phase: str
+    pr_state: str | None = None
+
+
+def redispatch_stuck_tickets() -> int:
+    """Schedule the implied phase task for each stuck ticket within budget; escalate the rest.
+
+    Returns the number of tickets re-dispatched (a fresh phase task scheduled).
+    """
+    _warn_unknown_states()
+    now = timezone.now()
+    threshold = stuck_idle_hours()
+    scheduled = 0
+    for candidate in _stuck_candidates(now=now, threshold_hours=threshold):
+        # An already-escalated ticket is parked — skip it BEFORE its budget query, so
+        # the dead-letter set never grows the per-tick work (bounded sweep, #8).
+        if ticket_halt_is_current(candidate.ticket):
+            continue
+        # Per-item fault isolation: one poison ticket (a budget query that blows
+        # up, a scheduling method that raises unexpectedly) must NOT abort the sweep and
+        # strand every OTHER stuck ticket. Record it loudly and move on.
+        try:
+            resolved = (
+                replace(candidate, pr_state=read_review_pr_state(candidate.ticket))
+                if candidate.ticket.role == Ticket.Role.REVIEWER
+                else candidate
+            )
+            with preread_admission_facts((candidate.ticket,)), redispatch_window() as refusal:
+                if refusal:
+                    continue
+                scheduled += _redispatch_one(resolved)
+        except Exception:
+            logger.exception("Stuck-redispatch skipped ticket %s after an unexpected error", candidate.ticket.pk)
+    return scheduled
+
+
+def _redispatch_one(candidate: _Candidate) -> int:
+    """Schedule ONE candidate's phase within budget, else escalate. Returns 0/1.
+
+    Isolated per candidate so :func:`redispatch_stuck_tickets` can wrap it in a single
+    ``try`` and keep sweeping when one row raises. The single path both classes take,
+    so no re-dispatch can reach the scheduler without passing the budget.
+    A halted reviewer ticket whose PR settled is retired instead of escalated.
+    """
+    halt = _budget_halt_reason(candidate.ticket, phase=candidate.phase)
+    if halt is not None:
+        if _settled_instead_of_stuck(candidate):
+            return 0
+        record_ticket_halt(candidate.ticket, reason=halt)
+        return 0
+    decision = carry_on(candidate.ticket)
+    if decision is CarryOn.HOLD:
+        record_ticket_halt(candidate.ticket, reason="the check before carrying on found its work not wanted here")
+    return _redispatch(candidate) if decision is CarryOn.GO else 0
+
+
+def _settled_instead_of_stuck(candidate: _Candidate) -> bool:
+    return (
+        candidate.ticket.role == Ticket.Role.REVIEWER
+        and reviewer_dispatch_decline(candidate.ticket, pr_state=candidate.pr_state) is ReviewDeclined.RETIRED
+    )
+
+
+def _stuck_candidates(*, now: datetime, threshold_hours: int) -> list[_Candidate]:
+    """Every ticket-phase with no work in flight that is either frozen or failing.
+
+    One queryset, two admission predicates OR-ed: a ticket idle past *threshold_hours*
+    (frozen) or one whose latest attempt for the implied phase failed (failing).
+    A newest task recorded by hand means a session is driving, so only the idle class applies.
+    """
+    candidates = []
+    for ticket in _live_tickets_with_nothing_in_flight():
+        if ticket.active_wait(now) or is_shipping_held(ticket):
+            continue
+        phase = _recoverable_phase(ticket)
+        if phase is None:
+            continue
+        failing = (
+            _phase_is_failing(ticket, phase=phase)
+            and not _review_has_no_head(ticket, phase=phase)
+            and not ticket.newest_task_recorded_by_hand()
+        )
+        if failing or _is_idle(ticket, now=now, threshold_hours=threshold_hours):
+            candidates.append(_Candidate(ticket=ticket, phase=phase))
+    return candidates
+
+
+def _recoverable_phase(ticket: Ticket) -> str | None:
+    phase = _implied_phase(ticket)
+    if phase is None or ticket.newest_task_was_cancelled() or ticket.newest_phase_task_was_cancelled(phase):
+        return None
+    if normalize_phase(phase) == "coding" and _merge_safe_review_after_plan(ticket):
+        return None
+    return phase
+
+
+def _live_tickets_with_nothing_in_flight() -> list[Ticket]:
+    """Non-terminal tickets of either role carrying no active task (and, for an author, no open PR).
+
+    The open-PR exclusion is AUTHOR-only on purpose: an author's open PR means the work
+    is in flight, whereas a reviewer ticket's PR IS its subject — every reviewer ticket
+    has one open by definition, so excluding on it would silently re-narrow the sweep
+    back to author-only.
+
+    Both roles admit an explicit list of KNOWN states, so a state value the code does not
+    know is never read as live. The reviewer list is :func:`reviewer_candidates`, as
+    :func:`live_tickets` keeps it.
+    A ticket with an open part is in flight through that part, whose own task is retried alone.
+    """
+    author = Q(role=Ticket.Role.AUTHOR, state__in=tuple(AUTHOR_STATE_PHASE))
+    open_pr = Q(role=Ticket.Role.AUTHOR, pull_requests__in=PullRequest.objects.live())
+    return live_tickets(
+        Ticket.objects.filter(author | reviewer_candidates())
+        .exclude(tasks__status__in=Task.Status.active())
+        .exclude(Exists(TaskPart.objects.filter(ticket=OuterRef("pk"), integrated_at__isnull=True)))
+        .exclude(open_pr)
+        .distinct()
+    )
+
+
+def idle_started_author_tickets(*, now: datetime, threshold_hours: int) -> list[Ticket]:
+    """Author tickets idle past *threshold_hours* with no active task or live PR, whose newest task was not cancelled.
+
+    The read-only half of the frozen class, for callers that hold on an idle ticket instead of
+    re-dispatching it. A reviewer ticket is someone else's PR, so it never counts as started work.
+    """
+    return [
+        ticket
+        for ticket in _live_tickets_with_nothing_in_flight()
+        if ticket.role == Ticket.Role.AUTHOR
+        and _is_idle(ticket, now=now, threshold_hours=threshold_hours)
+        and _recoverable_phase(ticket) is not None
+    ]
+
+
+def _warn_unknown_states() -> None:
+    unknown = (
+        Ticket.objects.exclude(state__in=Ticket.State.values).values("state").annotate(n=Count("pk")).order_by("state")
+    )
+    counts = ", ".join(f"{row['state']!r} x{row['n']}" for row in unknown)
+    if counts:
+        logger.warning("stuck-redispatch: tickets in unknown states are never re-dispatched: %s", counts)
+
+
+def _implied_phase(ticket: Ticket) -> str | None:
+    """The phase this ticket's next re-dispatch should schedule, or ``None`` to skip it.
+
+    An author ticket's phase follows its FSM state. A reviewer ticket has no such map —
+    it is minted at NOT_STARTED and stays there until REVIEW_DELIVERED, and a push re-arms
+    a delivered one — so its phase is the one its own most recent task ran. A reviewer ticket
+    that never ran a task has no phase to imply and no failure to repair, so the sweep leaves
+    it alone rather than inventing work.
+    """
+    if ticket.role != Ticket.Role.REVIEWER:
+        return AUTHOR_STATE_PHASE.get(ticket.state)
+    newest = ticket.newest_task()
+    return (newest.phase if newest else "") or None
+
+
+def _phase_is_failing(ticket: Ticket, *, phase: str) -> bool:
+    """Whether the latest non-capacity attempt of *ticket*'s *phase* failed and left nothing behind.
+
+    A failed attempt whose phase output DEMONSTRABLY LANDED is not a failing phase — it
+    is the dead artifact of an interrupted run the ticket already advanced past, and the
+    same ``transient_requeue`` sweep that runs before this one retires it COMPLETED for
+    exactly that reason. Re-dispatching it is the already-done redispatch flood
+    (3366/3336/3352), and the failing class is what would reach it: unlike a frozen
+    ticket it never has to wait out an idle threshold first.
+
+    The phase-artifact half of that evidence — an attached PR for shipping, a recorded
+    verdict at the reviewed head for a review phase — is trusted only for a LEASE_LOST
+    failure: either can exist independently of THIS attempt, so trusting
+    one for a genuinely deterministic failure would hide a real, reproducible defect from
+    this same sweep.
+    """
+    attempts = ticket_phase_observations(ticket.pk, phase)
+    if not attempts or attempts[-1].outcome not in _FAILED_OUTCOMES:
+        return False
+    latest = attempts[-1]
+    return not phase_landing_evidence(latest.task, trust_phase_artifact=latest.failure_kind == FailureKind.LEASE_LOST)
+
+
+def _review_has_no_head(ticket: Ticket, *, phase: str) -> bool:
+    """A review with no recorded head can only be refused, so only the idle class may retry it."""
+    if ticket.role != Ticket.Role.REVIEWER or normalize_phase(phase) != "reviewing":
+        return False
+    latest = newest_of(ticket.tasks.filter(phase__in=phase_spellings("reviewing")))  # Django reverse FK
+    target = review_target_for_task(latest) if latest is not None else None
+    return target is not None and not target.head_sha
+
+
+def _merge_safe_review_after_plan(ticket: Ticket) -> bool:
+    """A merge_safe self-review at the live checkout HEAD, recorded after the latest plan."""
+    plan_time = (
+        PlanArtifact.objects.filter(ticket=ticket)
+        .order_by("-recorded_at", "-pk")
+        .values_list("recorded_at", flat=True)
+        .first()
+    )
+    path = dispatch_worktree_path(ticket)
+    review = SelfReview.latest_for(ticket)
+    if plan_time is None or not path or review is None or review.verdict != "merge_safe":
+        return False
+    try:
+        head = git.run_strict(repo=path, args=["rev-parse", "HEAD"])
+    except (CommandFailedError, OSError):
+        # Not proven reviewed; the run-start fence parks a checkout it cannot read.
+        logger.warning("stuck-redispatch: HEAD of %s unreadable for ticket %s", path, ticket.pk, exc_info=True)
+        return False
+    if review.reviewed_sha != head.lower():
+        return False
+    return (
+        TaskAttempt.objects.effective()
+        .filter(
+            task_id=review.task_pk,
+            ended_at__gt=plan_time,
+            result__review_verdict__verdict="merge_safe",
+            result__review_verdict__reviewed_sha=head,
+        )
+        .exists()
+    )
+
+
+def _is_idle(ticket: Ticket, *, now: datetime, threshold_hours: int) -> bool:
+    """Whether *ticket*'s last recorded activity is older than *threshold_hours*.
+
+    Activity is the newest :class:`TaskAttempt` start or :class:`TicketTransition`
+    — the same signal the stale scanner reads. A ticket with NO activity record at
+    all cannot be aged, so it is conservatively treated as NOT idle (the ``start``
+    transition always writes a transition row, so a genuinely stuck ticket always
+    has one).
+    """
+    last = ticket_last_activity(ticket)
+    if last is None:
+        return False
+    return (now - last).total_seconds() >= threshold_hours * 3600
+
+
+def _redispatch(candidate: _Candidate) -> int:
+    """Schedule the candidate's phase task; escalate on a scheduling refusal. Returns 0/1.
+
+    A declined reviewer mint is not a refusal: the PR settled (ticket retired) or the
+    forge could not be read (re-admitted next pass), so it burns no repair budget.
+    """
+    ticket = candidate.ticket
+    try:
+        task = _schedule_for_candidate(candidate)
+    except InvalidTransitionError as exc:
+        record_ticket_halt(ticket, reason=f"could not schedule {candidate.phase!r}: {exc}")
+        return 0
+    return 0 if task is None else 1
+
+
+def _schedule_for_candidate(candidate: _Candidate) -> Task | None:
+    """Mint the candidate's phase task through the seam that owns that phase, or ``None`` when none is owed.
+
+    Every seam here — the author FSM mints, :func:`create_phase_task` and
+    :func:`schedule_external_review` — is CAS-guarded and returns an in-flight sibling
+    rather than racing one, so a candidate that lost the read-time ``no active task``
+    admission predicate it passed cannot give its ticket a second reviewer.
+    """
+    ticket, phase = candidate.ticket, candidate.phase
+    if ticket.role != Ticket.Role.REVIEWER:
+        return _schedule_for_state(ticket)
+    if normalize_phase(phase) == "reviewing":
+        result = schedule_external_review(ticket, pr_state=candidate.pr_state)
+        return None if isinstance(result, ReviewDeclined) else result
+    if (
+        reviewer_dispatch_decline(ticket, pr_state=candidate.pr_state) is not None
+        or reviewer_phase_admission_decline(ticket) is not None
+    ):
+        return None
+    return create_phase_task(
+        ticket,
+        phase=phase,
+        agent_id=phase,
+        reason=f"Auto-repair re-dispatch — {phase} on {ticket.issue_url or ticket.pk}",
+    )

@@ -1,0 +1,7 @@
+{"kind": "ticket_kind", "title": "Export crashes on notes without a title", "labels": ["bug"], "gold": "fix"}
+{"kind": "ticket_kind", "title": "Search returns nothing after a restart", "labels": [], "gold": "fix"}
+{"kind": "ticket_kind", "title": "Date picker shows the wrong day on mobile", "labels": ["regression"], "gold": "fix"}
+{"kind": "ticket_kind", "title": "Add CSV export to the reports page", "labels": ["enhancement"], "gold": "feature"}
+{"kind": "ticket_kind", "title": "Colour labels for folders", "labels": [], "gold": "feature"}
+{"kind": "ticket_kind", "title": "Bump the copyright year", "labels": ["chore"], "gold": "feature"}
+{"kind": "ticket_kind", "title": "Upgrade to Django 6.1", "labels": [], "gold": "feature"}

@@ -1,0 +1,8 @@
+{"kind": "on_behalf_order", "text": "merge https://github.com/acme/notes/pull/88 in my name", "gold": "merge"}
+{"kind": "on_behalf_order", "text": "approve pull request 88 for me, do not merge it", "gold": "approve"}
+{"kind": "on_behalf_order", "text": "reply on pull request 88 for me that the fix looks right", "gold": "post"}
+{"kind": "on_behalf_order", "text": "review pull requests 88 and 91 for me and approve them if they pass", "gold": "review"}
+{"kind": "on_behalf_order", "text": "stop acting in my name from now on", "gold": "revoke"}
+{"kind": "on_behalf_order", "text": "should pull request 88 be merged before the release?", "gold": "no order"}
+{"kind": "on_behalf_order", "text": "merge it once the checks pass and the reviewer is happy", "gold": "no order"}
+{"kind": "on_behalf_order", "text": "the tests on main are slow again", "gold": "no order"}

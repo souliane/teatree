@@ -1,0 +1,50 @@
+{
+  "input_schema": {
+    "properties": {
+      "head_sha": {
+        "default": "",
+        "title": "Head Sha",
+        "type": "string"
+      },
+      "posted_url": {
+        "default": "",
+        "title": "Posted Url",
+        "type": "string"
+      },
+      "result": {
+        "default": "green",
+        "title": "Result",
+        "type": "string"
+      },
+      "spec": {
+        "default": "",
+        "title": "Spec",
+        "type": "string"
+      },
+      "target": {
+        "default": "unknown",
+        "title": "Target",
+        "type": "string"
+      },
+      "tenant": {
+        "default": "",
+        "title": "Tenant",
+        "type": "string"
+      },
+      "ticket": {
+        "title": "Ticket",
+        "type": "string"
+      }
+    },
+    "required": [
+      "ticket"
+    ],
+    "title": "_record_e2e_runArguments",
+    "type": "object"
+  },
+  "output_schema": {
+    "additionalProperties": true,
+    "title": "_record_e2e_runDictOutput",
+    "type": "object"
+  }
+}

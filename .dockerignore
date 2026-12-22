@@ -1,0 +1,56 @@
+# The deploy image bakes the build context's source tree, so what is listed here is
+# absent from the image. Keep the build context (the repo root) small and free of secrets.
+
+.git
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.pyc
+.claude/worktrees
+.mypy_cache
+.ruff_cache
+.pytest_cache
+htmlcov
+build
+artifacts
+
+# The Codex plugin is a laptop install; the factory image runs no Codex.
+.agents
+.codex-plugin
+
+# An instance's env files and secret folders beside the deploy kit (tokens) never enter the build context.
+deploy/**/*.env
+deploy/**/secrets/
+
+**/.git
+**/.venv-hook*
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache
+**/.coverage*
+dist
+.deploy-init
+.prek-cache
+.t3-cache
+apm_modules
+plugins
+site
+kaniko.log
+factory-image.digest
+factory-image.env
+factory-base-image.env
+factory-image-cache-keys.txt
+dependency-audit.json
+requirements.audit.txt
+
+# The image runs no import-boundary check.
+tach.toml
+
+# The smoke job exercises installed roles, not the source-tree pytest suites.
+tests
+
+# Read by CI only (the README stats job and the docs site), never by the running factory.
+dev
+docs/ci-cost
+docs/mr-categories
+docs/logo.jpg

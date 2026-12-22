@@ -1,0 +1,4 @@
+[
+  {"id": 51003, "name": "build", "stage": "build", "status": "success", "pipeline": {"id": 4102, "ref": "main", "sha": "2222222222222222222222222222222222222222"}, "web_url": "https://forge.example/example/other/-/jobs/51003"},
+  {"id": 51004, "name": "deploy-dev", "stage": "deploy", "status": "failed", "failure_reason": "script_failure", "pipeline": {"id": 4102, "ref": "main", "sha": "2222222222222222222222222222222222222222"}, "web_url": "https://forge.example/example/other/-/jobs/51004"}
+]

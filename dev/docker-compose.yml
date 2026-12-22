@@ -1,0 +1,95 @@
+# Docker Compose for working on teatree on a laptop: local development only, never a way to deploy an instance
+# (an instance runs on Kubernetes, docs/deploy.md). PostgreSQL runs as a container reachable only on the compose
+# network, with trust authentication; no file here holds a secret.
+#
+# Usage (prefer t3 CLI wrappers):
+#   t3 teatree run tests          # unit tests
+#   docker compose -f dev/docker-compose.yml run --rm tests tests/test_env_contract.py   # one test file
+#   t3 teatree e2e project      # E2E with parallel Playwright workers
+#   docker compose -f dev/docker-compose.yml --profile admin up admin   # the admin on http://localhost:8000/
+
+x-base: &base
+  build:
+    context: ..
+    dockerfile: dev/Dockerfile.test
+    # The Dockerfile is multi-stage (a `lint` stage bakes prek's hook envs FROM
+    # base); pin the target explicitly so an untargeted build never silently
+    # produces the LAST stage instead.
+    target: base
+  volumes:
+    - ..:/app:ro
+  working_dir: &checkout_dir /app
+  environment:
+    FACTORY_CLONE_DIR: *checkout_dir
+    UV_PROJECT_ENVIRONMENT: /tmp/.venv
+    COVERAGE_FILE: /tmp/.coverage
+    # The tests create test_teatree (one per xdist worker) beside this database.
+    FACTORY_TEST_DB_URL: postgresql://postgres@postgres:5432/teatree
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: teatree
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "teatree"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  tests:
+    <<: *base
+    entrypoint: ["uv", "run", "pytest", "--no-header", "--no-cov", "-v", "-o", "cache_dir=/tmp/.pytest_cache"]
+    command: []
+    profiles: [tests]
+
+  e2e:
+    <<: *base
+    # Pin platform to linux/amd64 so snapshot baselines match CI (GitHub
+    # ubuntu-latest is x86_64). Without this, Apple Silicon Docker pulls the
+    # aarch64 image and font rendering shifts enough to break pixelmatch.
+    platform: linux/amd64
+    volumes:
+      - ..:/app:ro
+      - ../e2e/snapshots:/app/e2e/snapshots
+      # Writable mounts for failure triage — host paths are git-ignored.
+      - ../e2e/.logs:/app/e2e/.logs
+      - ../e2e/.videos:/app/e2e/.videos
+    build:
+      context: ..
+      dockerfile: dev/Dockerfile.e2e
+    entrypoint: ["uv", "run", "pytest", "--no-cov",
+      "-p", "no:tach", "-v",
+      "-o", "cache_dir=/tmp/.pytest_cache"]
+    command: ["e2e/"]
+    profiles: [e2e]
+
+  # The admin and dashboard on the compose PostgreSQL, kept in a named volume. There is no worker service: the
+  # worker and its loops refuse to start outside Kubernetes (teatree.core.runtime_host).
+  admin:
+    <<: *base
+    command: ["uv", "run", "--frozen", "t3", "admin", "--host", "0.0.0.0", "--no-browser"]
+    environment:
+      UV_PROJECT_ENVIRONMENT: /tmp/.venv
+      # A private data directory: the signing key lives in the volume, not in the clone.
+      XDG_DATA_HOME: /home/testuser/data
+      # Inside a container `t3 admin` serves only as the admin role.
+      FACTORY_ROLE: admin
+      FACTORY_CONTROL_DB_URL: postgresql://postgres@postgres:5432/teatree
+    volumes:
+      - ..:/app:ro
+      # The image's user home (dev/Dockerfile.test): a new volume takes its owner, so that user can write to it.
+      - admin-home:/home/testuser
+    ports:
+      - "127.0.0.1:8000:8000"
+    profiles: [admin]
+
+volumes:
+  admin-home:
+  postgres-data:

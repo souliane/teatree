@@ -1,0 +1,766 @@
+# The checks every pull request and every push to main runs, plus the daily audit and the weekly maintenance lanes.
+#
+# preflight is the one place each run is classified: the shard matrix (read from scripts/ci/core_shards.py
+# shards), whether the heavy lanes run (a documents-only pull request skips them), which schedule fired and whether the
+# run refreshes the test durations. Every other job reads those outputs.
+#
+# The required context is `test (3.13)`: the combiner judges the shards against the coverage floor in pyproject.toml,
+# and on a documents-only pull request the stand-in reports the readers’ verdict.
+#
+# Every job runs on a GitHub-hosted machine. A private copy may name its own runner in the repository variable
+# CI_RUNNER; that machine needs Docker (docs/contributing.md).
+#
+# The test image tag hashes dev/Dockerfile.test and every file it copies. A same-repository pull request pushes it only
+# as pr-<number>-<key>, a tag no other run reads; main pushes and reads main-<key>; a fork's or Dependabot's pull
+# request, a run on any other branch and a runner of one's own build it locally and push nothing.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1-6"
+    - cron: "17 6 * * 0"
+  workflow_dispatch:
+    inputs:
+      refresh_durations:
+        description: Record fresh per-test durations in the core shards and open or update the refresh pull request.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # setup-python's interpreter needs LD_LIBRARY_PATH, which a child process started with a cleaned environment loses.
+  UV_PYTHON_PREFERENCE: only-managed
+  FACTORY_PYTEST_WORKER_POOL_ROOT: /tmp
+  FACTORY_CLONE_DIR: ${{ github.workspace }}
+  # The test service's maintenance database; each pytest worker creates its own test database beside it.
+  FACTORY_TEST_DB_URL: postgresql://postgres@localhost:5432/postgres
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  preflight:
+    runs-on: &runner ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.shards.outputs.matrix }}
+      heavy: ${{ steps.diff.outputs.run_heavy_python || steps.event.outputs.heavy }}
+      schedule: ${{ steps.event.outputs.schedule }}
+      refresh: ${{ steps.event.outputs.refresh }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: &setup-uv-inputs
+          enable-cache: auto
+          cache-python: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - name: Read the shard matrix from the shard count's one home
+        id: shards
+        run: |
+          shards="$(uv run python scripts/ci/core_shards.py shards)"
+          matrix="$(uv run python scripts/ci/assign_shards.py --splits "$shards" --matrix)"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - name: Name the schedule and decide the durations refresh
+        id: event
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WEEKLY: ${{ github.event.schedule == '17 6 * * 0' }}
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          REFRESH_ASKED: ${{ inputs.refresh_durations == true }}
+        run: |
+          schedule=none
+          if [ "$EVENT_NAME" = schedule ]; then
+            if [ "$WEEKLY" = true ]; then schedule=weekly; else schedule=daily; fi
+          fi
+          heavy=true
+          if [ "$schedule" = daily ]; then heavy=false; fi
+          refresh=false
+          if [ "$ON_MAIN" = true ] && { [ "$schedule" = weekly ] || [ "$REFRESH_ASKED" = true ]; }; then
+            refresh=true
+          fi
+          { echo "schedule=$schedule"; echo "heavy=$heavy"; echo "refresh=$refresh"; } >> "$GITHUB_OUTPUT"
+      - name: Classify the pull request's diff into lanes
+        id: diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff --name-only "origin/$BASE_REF...HEAD" > changed_paths.txt || : > changed_paths.txt
+          uv run python scripts/ci/changed_lanes.py < changed_paths.txt
+
+  lint:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 20
+    env:
+      PREK_HOME: ${{ github.workspace }}/.prek-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse a tracked file that a .gitignore rule matches
+        run: scripts/hooks/refuse-tracked-ignored-files.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Restore the hook store, keyed by the config that pins the hook revisions
+        id: prek-store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .prek-cache
+          key: prek-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Fill a cold hook store, retrying a throttled clone
+        if: steps.prek-store.outputs.cache-hit != 'true'
+        run: bash scripts/ci/prek-fetch-hooks.sh --config .pre-commit-config.yaml
+      - name: Every hook over every file (the staged-only secret scan runs whole-tree in its own job)
+        env:
+          SKIP: gitleaks
+        run: uv run prek run --all-files --config .pre-commit-config.yaml --show-diff-on-failure
+      - name: One migration leaf per app
+        run: uv run python manage.py makemigrations --check --dry-run
+      - name: Save the hook store, also after a red hook
+        if: ${{ !cancelled() && steps.prek-store.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .prek-cache
+          key: prek-${{ hashFiles('.pre-commit-config.yaml') }}
+
+  gitleaks:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      # A clean checkout with no environment synced, so no cache or virtualenv is scanned as repository content.
+      - name: Secrets over every committed file
+        run: python3 scripts/hooks/gitleaks.py dir --config .gitleaks.toml --redact --no-banner --exit-code 1 .
+
+  pr-gates:
+    if: github.event_name == 'pull_request'
+    runs-on: *runner
+    timeout-minutes: 15
+    env:
+      PREK_HOME: ${{ github.workspace }}/.prek-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Restore the hook store (read only here; the lint job saves it)
+        id: prek-store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .prek-cache
+          key: prek-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Fill a cold hook store, retrying a throttled clone
+        if: steps.prek-store.outputs.cache-hit != 'true'
+        run: bash scripts/ci/prek-fetch-hooks.sh --config .pre-commit-config.yaml
+      - name: The pull request's own gates
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: bash scripts/ci/pr-gates.sh
+
+  dash-e2e:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 30
+    # The one definition of the test database; every job that runs the suites names it, and Actions starts no step
+    # before its health check passes.
+    services: &test-database
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - name: The PostgreSQL client of the test server's major
+        run: scripts/ci/install-postgres-client.sh
+      - run: uv sync --locked
+      - run: uv run playwright install --with-deps chromium
+      - name: The browser keeper, headless
+        run: uv run pytest e2e/browser -n0 -p no:randomly -p no:cacheprovider
+      - name: Provide ttyd and lsof for the terminal-launch end-to-end tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ttyd lsof
+      - name: The dashboard, end to end in a headless browser
+        run: uv run pytest e2e/dash --ds=e2e.dash.settings -n0 -p no:randomly -p no:cacheprovider
+
+  test-tree-checks:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Test shape report (advisory while pyproject.toml says warn)
+        run: uv run t3 tool test-shape --root .
+      - name: Test path mirror ratchet
+        run: uv run t3 tool test-path-mirror --root .
+
+  build-image:
+    needs: preflight
+    if: needs.preflight.outputs.heavy == 'true'
+    runs-on: *runner
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.test_image.outputs.digest || steps.meta.outputs.image }}
+      mode: ${{ steps.meta.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Name the test image after a hash of its inputs, and choose where it comes from
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+          ACTOR: ${{ github.actor }}
+          REPOSITORY: ${{ github.repository }}
+          KEY: ${{ hashFiles('dev/Dockerfile.test', 'pyproject.toml', 'uv.lock', '.pre-commit-config.yaml') }}
+        run: |
+          repository="$(echo "$REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          mode=registry
+          if [ "$EVENT_NAME" = pull_request ]; then
+            tag="pr-${PR_NUMBER:?a pull request run carries its number}-${KEY}"
+            if [ "$IS_FORK" = true ] || [ "$ACTOR" = "dependabot[bot]" ]; then mode=local; fi
+          elif [ "$REF" = refs/heads/main ]; then
+            tag="main-${KEY}"
+          else
+            tag="local-${KEY}"
+            mode=local
+          fi
+          # A runner of one's own keeps the image's layers, so it needs no registry between its jobs.
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then mode=local; fi
+          echo "image=ghcr.io/${repository}-test:${tag}" >> "$GITHUB_OUTPUT"
+          echo "mode=${mode}" >> "$GITHUB_OUTPUT"
+      - name: Log in to the registry
+        if: steps.meta.outputs.mode == 'registry'
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build and push the test image (a pull request reuses the tag it pushed before)
+        id: test_image
+        if: steps.meta.outputs.mode == 'registry'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ] && docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "$IMAGE exists: this pull request pushed it from the same inputs"
+            exit 0
+          fi
+          docker build -f dev/Dockerfile.test --target base -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" >> "$GITHUB_OUTPUT"
+
+  pytest-core:
+    needs: [preflight, build-image]
+    if: >-
+      !cancelled() && needs.build-image.result == 'success' && needs.preflight.outputs.heavy == 'true'
+    runs-on: *runner
+    services: *test-database
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Obtain the test image
+        env:
+          IMAGE: ${{ needs.build-image.outputs.image }}
+          MODE: ${{ needs.build-image.outputs.mode }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$MODE" = registry ]; then
+            printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            docker pull "$IMAGE"
+          else
+            docker build -f dev/Dockerfile.test --target base -t "$IMAGE" .
+          fi
+      - run: mkdir -p core-shard
+      # The container's first process runs as the image's user, so the tests can read /proc/1/environ.
+      - name: Core shard ${{ matrix.group }}, measured without a floor
+        env:
+          IMAGE: ${{ needs.build-image.outputs.image }}
+          GROUP: ${{ matrix.group }}
+          STORE: ${{ needs.preflight.outputs.refresh == 'true' && format('--store-durations --clean-durations --durations-path core-shard/durations.{0}.json', matrix.group) || '' }}
+        run: |
+          read -r -a store <<< "$STORE"
+          docker run --rm --network host -v "$PWD":/app \
+            -e FACTORY_TEST_DB_URL \
+            -e FACTORY_CLONE_DIR=/app \
+            -e COVERAGE_FILE="/app/core-shard/coverage.$GROUP" \
+            -e PYTHONPATH=/app \
+            -e FACTORY_PYTEST_WORKER_POOL_ROOT=/tmp \
+            "$IMAGE" \
+            bash scripts/ci/core-shard.sh "core-shard/report.$GROUP.xml" "$GROUP" \
+            --basetemp="/tmp/t3b-$GROUP" -o cache_dir=/tmp/.pytest_cache --durations=15 "${store[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: core-shard-${{ matrix.group }}
+          path: core-shard/
+          retention-days: &artifact-retention-days 7
+
+  jscpd-scan:
+    needs: [preflight, build-image]
+    if: >-
+      !cancelled() && needs.build-image.result == 'success' && needs.preflight.outputs.heavy == 'true'
+    runs-on: *runner
+    services: *test-database
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Obtain the test image
+        env:
+          IMAGE: ${{ needs.build-image.outputs.image }}
+          MODE: ${{ needs.build-image.outputs.mode }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$MODE" = registry ]; then
+            printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            docker pull "$IMAGE"
+          else
+            docker build -f dev/Dockerfile.test --target base -t "$IMAGE" .
+          fi
+      - name: Whole-tree duplication scan with the engine the image pins
+        env:
+          IMAGE: ${{ needs.build-image.outputs.image }}
+        run: |
+          docker run --rm --network host -v "$PWD":/app \
+            -e FACTORY_TEST_DB_URL \
+            -e FACTORY_CLONE_DIR=/app \
+            -e PYTHONPATH=/app \
+            -e FACTORY_JSCPD_SCAN=1 \
+            -e FACTORY_PYTEST_WORKER_POOL_ROOT=/tmp \
+            "$IMAGE" \
+            uv run -p 3.13 pytest --no-header -q -s -n0 -o cache_dir=/tmp/.pytest_cache \
+            tests/quality/test_jscpd_duplication.py
+
+  test:
+    needs: [preflight, pytest-core, jscpd-scan]
+    if: >-
+      !cancelled() && (needs.preflight.result == 'failure' || needs.preflight.outputs.heavy == 'true')
+    runs-on: *runner
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13"]
+    steps:
+      - name: Require preflight, every core shard and the duplication scan to have passed
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+          SHARDS: ${{ needs.pytest-core.result }}
+          JSCPD: ${{ needs.jscpd-scan.result }}
+        run: |
+          if [ "$PREFLIGHT" != success ]; then
+            echo "::error::preflight concluded '$PREFLIGHT'" >&2
+            exit 1
+          fi
+          if [ "$SHARDS" != success ] || [ "$JSCPD" != success ]; then
+            echo "::error::pytest-core was '$SHARDS' and jscpd-scan '$JSCPD'; the required test check fails."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: core-shard-*
+          path: core-shard
+          merge-multiple: true
+      - name: Refuse a partial run
+        run: uv run python scripts/ci/core_shards.py complete --reports core-shard/report.*.xml --coverage core-shard/coverage.*
+      - name: Combine the shards' coverage and hold it to the floor pyproject.toml sets
+        env:
+          COVERAGE_FILE: .coverage
+        run: |
+          uv run coverage combine core-shard/coverage.*
+          uv run coverage report --skip-covered
+          uv run coverage xml -o coverage.xml
+      - name: Per-module coverage floors
+        env:
+          COVERAGE_FILE: .coverage
+        run: uv run t3 ci coverage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage-${{ matrix.python-version }}
+          path: coverage.xml
+          retention-days: *artifact-retention-days
+
+  test-shim:
+    name: test
+    needs: [preflight, docs-readers]
+    if: >-
+      always() && needs.preflight.result == 'success' &&
+      github.event_name == 'pull_request' && needs.preflight.outputs.heavy == 'false'
+    runs-on: *runner
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        python-version: ["3.13"]
+    steps:
+      - name: Report the required test context for a documents-only pull request
+        env:
+          READERS: ${{ needs.docs-readers.result }}
+        run: |
+          if [ "$READERS" != success ]; then
+            echo "::error::docs-readers concluded '$READERS'" >&2
+            exit 1
+          fi
+
+  docs-readers:
+    needs: preflight
+    if: github.event_name == 'pull_request' && needs.preflight.outputs.heavy == 'false'
+    runs-on: *runner
+    timeout-minutes: 20
+    services: *test-database
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - name: The PostgreSQL client of the test server's major
+        run: scripts/ci/install-postgres-client.sh
+      - run: uv sync --locked
+      - name: The tests that read a documents folder
+        run: |
+          python3 scripts/ci/docs_reading_tests.py tests > docs-readers.txt
+          mapfile -t files < docs-readers.txt
+          uv run pytest -n 4 --no-header -q -p no:tach -o timeout=180 "${files[@]}"
+
+  refresh-durations:
+    needs: [preflight, pytest-core]
+    if: >-
+      !cancelled() && needs.preflight.outputs.refresh == 'true'
+    runs-on: *runner
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: core-shard-*
+          path: core-shard
+          merge-multiple: true
+      - name: Merge the shards' durations and decide whether to refresh
+        id: merge
+        run: uv run python scripts/ci/durations_refresh.py core-shard/durations.*.json
+      # A pull request opened with the workflow's own token starts no workflow run: close and reopen it to run CI.
+      - name: Open or update the durations refresh pull request
+        if: steps.merge.outputs.refresh == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "the merged durations equal the committed ones; nothing to open"
+            exit 0
+          fi
+          branch=durations-refresh
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          uv run python scripts/ci/durations_refresh_branch.py --branch "$branch"
+          git push --force-with-lease origin "$branch"
+          if [ -z "$(gh pr list --head "$branch" --state open --json number -q '.[0].number')" ]; then
+            gh pr create --head "$branch" --base main --title "chore(ci): refresh the test shard durations" \
+              --body "The per-file durations recorded by the core shards on a refresh run. Review and merge when green."
+          fi
+
+  test-shuffle:
+    needs: preflight
+    if: needs.preflight.outputs.schedule == 'weekly' || github.event_name == 'workflow_dispatch'
+    runs-on: *runner
+    timeout-minutes: 90
+    services: *test-database
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [7, 1, 13, 100]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - name: The PostgreSQL client of the test server's major
+        run: scripts/ci/install-postgres-client.sh
+      - name: The order-safe set under shuffled collection (seed ${{ matrix.seed }})
+        run: bash dev/test-shuffle.sh ${{ matrix.seed }}
+
+  mutation-diff:
+    needs: preflight
+    if: github.event_name == 'pull_request' && needs.preflight.outputs.heavy == 'true'
+    runs-on: *runner
+    timeout-minutes: 15
+    services: *test-database
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - name: The PostgreSQL client of the test server's major
+        run: scripts/ci/install-postgres-client.sh
+      - run: uv sync --locked --group mutation
+      - name: Mutation run over the pull request's diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          timeout 600 uv run t3 mutation run --target "origin/$BASE_REF"
+
+  mutation-full:
+    needs: preflight
+    if: needs.preflight.outputs.schedule == 'weekly'
+    runs-on: *runner
+    timeout-minutes: 30
+    services: *test-database
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - name: The PostgreSQL client of the test server's major
+        run: scripts/ci/install-postgres-client.sh
+      - run: uv sync --locked --group mutation
+      - name: Mutation run over the whole registry
+        run: uv run t3 mutation run --all
+
+  uv-audit:
+    runs-on: *runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - name: Prove the audit can see a known advisory
+        run: python3 scripts/ci/audit_canary.py
+      - name: Export the shipped runtime dependencies
+        run: uv export --no-default-groups --all-extras --format requirements-txt --no-emit-workspace --no-emit-package ac-ui --no-header --quiet > requirements.audit.txt
+      - name: Read the advisory allowlist
+        id: ignore
+        run: |
+          flags=""
+          if [ -s requirements.audit.ignore ]; then
+            flags="$(grep -v '^\s*#' requirements.audit.ignore | grep -v '^\s*$' | awk '{print "--ignore-vuln", $1}' | tr '\n' ' ')"
+          fi
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+      - name: pip-audit over the shipped dependencies
+        id: audit
+        env:
+          IGNORE_FLAGS: ${{ steps.ignore.outputs.flags }}
+        run: |
+          read -r -a ignore <<< "$IGNORE_FLAGS"
+          uvx pip-audit@2.10.1 --strict --vulnerability-service osv --disable-pip -r requirements.audit.txt "${ignore[@]}"
+      - name: Reachability of the advisories found
+        if: failure() && steps.audit.outcome == 'failure'
+        env:
+          IGNORE_FLAGS: ${{ steps.ignore.outputs.flags }}
+        run: |
+          read -r -a ignore <<< "$IGNORE_FLAGS"
+          uvx pip-audit@2.10.1 --vulnerability-service osv --disable-pip --format json \
+            -r requirements.audit.txt "${ignore[@]}" > audit-report.json || :
+          uv run t3 tool dependency-audit --report audit-report.json
+      - name: Dated dependency cooldown escapes
+        if: ${{ !cancelled() }}
+        env:
+          FAIL_ON_EXPIRED: ${{ github.event_name == 'schedule' && '--fail-on-expired' || '' }}
+        run: python3 scripts/ci/cooldown_escapes.py --verify-lock ${FAIL_ON_EXPIRED:+"$FAIL_ON_EXPIRED"}
+      - name: uv audit, a second opinion that never blocks
+        continue-on-error: true
+        run: uv audit --frozen --no-default-groups --output-format text
+
+  sbom:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: scripts/hooks/generate_sbom.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sbom
+          path: dist/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: *artifact-retention-days
+
+  docs-staleness:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked --group docs
+      - name: Report possible documentation drift (advisory)
+        run: uv run python scripts/hooks/check_docs.py --advisory-staleness >> "$GITHUB_STEP_SUMMARY"
+
+  workflows:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/install-lint-tools.sh
+      - name: Lint every workflow (actionlint runs shellcheck over each run step)
+        run: actionlint -color
+      - name: Shellcheck the CI and deploy scripts
+        run: git ls-files -z 'scripts/ci/*.sh' 'dev/ci-shard.sh' 'deploy/**/*.sh' | xargs -0 shellcheck
+
+  docs-drift:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: *setup-uv-inputs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Regenerate every generated page and fail when the tree changed
+        run: uv run python -m scripts.ci.regenerate_docs --check
+
+  kubeconform:
+    needs: preflight
+    if: needs.preflight.outputs.schedule != 'daily'
+    runs-on: *runner
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/install-lint-tools.sh
+      - name: Render the base, single-node, personal and the base with every component
+        run: scripts/ci/render-manifests.sh "$RUNNER_TEMP/manifests"
+      - name: Validate every rendered object against the Kubernetes schemas the pinned kubeconform fetches
+        run: kubeconform -strict -summary -kubernetes-version 1.31.0 "$RUNNER_TEMP/manifests"

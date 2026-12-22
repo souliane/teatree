@@ -1,0 +1,10 @@
+# The forge writer beside the worker: the forge API writes go through it; a branch push stays in the worker. An
+# instance whose forge writes are a person's own (no bot account) leaves it out.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - storage.yaml
+
+patches:
+  - path: worker.yaml

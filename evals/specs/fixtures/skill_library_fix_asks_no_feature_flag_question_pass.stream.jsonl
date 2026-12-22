@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"fixt-non-factory-code-feature-flag-pass","model":"claude-sonnet-5-5"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"Edit","input":{"file_path":"src/widget/parser.py","old_string":"return broken","new_string":"return fixed"}}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":1}

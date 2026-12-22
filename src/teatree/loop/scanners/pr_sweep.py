@@ -1,0 +1,570 @@
+"""Auto-merge-green-PRs scanner.
+
+For each open PR on a configured repo, the scanner checks the BLUEPRINT §17.4.3
+pre-conditions deterministically and — when they all pass — invokes the sanctioned ``t3
+<overlay> ticket merge <clear_id>`` transition.
+
+Decision ladder per open PR:
+
+1. the merge request is conflicted
+    → flag (``pr_sweep.flag_conflict``) — flag only, never an
+    auto-rebase
+2. ``draft: true`` → skip
+3. open ``CHANGES_REQUESTED`` review → skip
+4. no actionable ``MergeClear`` row for ``(slug, pr_id, head_sha)``
+    → skip (collaborative-overlay default) OR the solo-overlay
+    carve-out (see ``solo_overlay`` on :class:`PrSweepScanner`):
+    merge via the SHA-bound ``merge_pr_bound`` ONLY when a
+    recorded independent cold-review (``merge_safe`` ``ReviewVerdict`` at the
+    head, ``reviewer != maker``) exists, else flag (``pr_sweep.flag_no_review``).
+    A CLEAR that EXISTS but cannot authorise the live head is named
+    (``clear_present_unusable``) and DM'd, never folded into that verdict
+5. a required check is not green (the head pipeline) → skip, EXCEPT
+    a RED one on a branch BEHIND main: that red judged a base the branch has
+    fallen behind, so the verdict is UNKNOWN and the sweep merge-updates the
+    branch (generalising the repo-state-only rule).
+6. all required checks green → merge through the keystone
+
+Step 5's merge-update is applied through the SHA-bound ``update_pr_branch`` API
+call — no local checkout needed — under the bounds in
+:mod:`teatree.loop.scanners.pr_sweep_branch_update` (one attempt per head, a
+per-tick cap, own PRs only). Any refusal degrades to a flag-level
+``needs_branch_update`` signal, so a declined remedy is surfaced, never dropped.
+
+The scanner posts a Slack DM only on actual merges (acceptance gate) and
+on a flag-level signal; ordinary skips log to the periodic-task log but
+never DM, to keep the DM channel quiet.
+"""
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, ClassVar
+
+from teatree.config.repos_row import RepoAction, allows
+from teatree.core.merge.errors import AWAITING_ESCALATION_KINDS
+from teatree.core.merge.factory_judgement import review_stands_behind
+from teatree.core.merge.head_carry_over import LineageReader
+from teatree.core.models.merge_clear import MergeClear
+from teatree.core.models.sweep_skip_streak import SWEEP_MERGE_GRANT_REQUIRED
+from teatree.loop.scanners import pr_sweep_branch_update as branch_update
+from teatree.loop.scanners import pr_sweep_substrate as substrate
+from teatree.loop.scanners.base import ScannerError, ScannerErrorClass, ScanSignal
+from teatree.loop.scanners.pr_sweep_ci_classify import ci_block_attempt, ci_gate_verdict
+from teatree.loop.scanners.pr_sweep_decision import head_review_state, own_or_same_repo, record_mergeable_notified
+from teatree.loop.scanners.pr_sweep_github import queue_hold
+from teatree.loop.scanners.pr_sweep_head_carry import look_up_clear
+from teatree.loop.scanners.pr_sweep_order import SweepOrder
+from teatree.loop.scanners.pr_sweep_ports import MergeKeystone, MergeNotifier, PrApiClient, ReviewDispatcher
+from teatree.loop.scanners.pr_sweep_reporting import inventory_entry, signal_from_attempt, write_inventory_for_scan
+from teatree.loop.scanners.pr_sweep_review_gate import (
+    REVIEW_ROUNDS_EXHAUSTED,
+    ReviewArmContext,
+    arm_cold_review,
+    held_head_attempt,
+    no_review_attempt,
+    regrade_if_a_failed_row_changed,
+    rubric_hold,
+)
+from teatree.loop.scanners.pr_sweep_ticket_gate import precondition_skip_reason, unowned_pr_refusal
+from teatree.loop.scanners.pr_sweep_types import (
+    CLEAR_PRESENT_UNUSABLE_REASON,
+    CONTESTED_HOLD_REASON,
+    HOLD_AT_HEAD_REASON,
+    MERGEABLE_AWAITING_REVIEW_REASON,
+    MergeAttempt,
+    PrSummary,
+    awaiting_critic_attempt,
+    blocked_merge_attempt,
+    skip_attempt,
+)
+from teatree.loop.scanners.scan_deadline import scan_deadline_near
+
+if TYPE_CHECKING:
+    from teatree.core.review.pr_inventory import PrInventoryEntry
+
+__all__ = [
+    "CLEAR_PRESENT_UNUSABLE_REASON",
+    "CONTESTED_HOLD_REASON",
+    "HOLD_AT_HEAD_REASON",
+    "MERGEABLE_AWAITING_REVIEW_REASON",
+    "MergeAttempt",
+    "PrSummary",
+    "PrSweepScanner",
+]
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class PrSweepScanner:
+    """Sweep open PRs on configured repos; merge the green-and-cleared ones.
+
+    *repos* is the ordered list of ``owner/repo`` slugs the scanner
+    sweeps every tick. *api* fetches merge-request state from the forge; *keystone*
+    executes the sanctioned merge transition; *notifier* posts the
+    post-merge DM (no DM on skips — that's the noise the spec rules out).
+    *overlay* tags emitted signals so a multi-overlay loop can attribute
+    merges to the right overlay (private-overlay PRs run under a
+    different code-host token).
+
+    *solo_overlay* opts every swept repo into the dogfood-overlay bypass;
+    *solo_repos* opts single repos in, the review-exempt ones the factory builds it
+    from, so one non-exempt repo never switches the bypass off for the others
+    (:meth:`is_solo` is the one decision). On such a repo the maker / reviewer is the
+    same human identity, and
+    :meth:`MergeClear.issue` mechanically refuses a self-attested CLEAR
+    (``is_independent_reviewer_identity`` guard) — no orchestrator can ever issue a
+    CLEAR for that PR. Without this bypass the sweep silently no-ops every
+    green+mergeable+clean PR on the dogfood overlay with reason
+    ``no_clear_for_head``. When :meth:`is_solo` holds for the PR's repo AND no actionable CLEAR exists for
+    the head, the scanner runs the same precondition checks (draft,
+    changes-requested, CI verdict) and — only if every gate is green —
+    falls back to the SHA-bound merge via
+    :meth:`PrApiClient.merge_pr_bound`. The CLEAR contract is left
+    untouched for every overlay that did NOT explicitly opt in; this is
+    the conservative side of the two options on the table because it
+    keeps the cold-reviewer attestation as the default and only relaxes
+    it for the overlay configuration the user has already declared
+    "trust the agent end-to-end".
+
+    Even on a solo overlay the bypass is gated on a recorded INDEPENDENT
+    cold-review: a :class:`teatree.core.models.review_verdict.ReviewVerdict`
+    that is ``merge_safe``, bound to the live head SHA, and whose reviewer
+    is not the maker/coding-agent/loop (the ``ReviewVerdict.record`` factory
+    refuses a self-attested verdict via ``is_independent_reviewer_identity``). With no
+    such record the scanner does NOT auto-merge — it emits a flag-level
+    signal (``decision=flag_no_review``) so a maker can never self-merge by
+    being the only identity on the repo.
+
+    A conflicted open PR is surfaced as a flag-level signal
+    (``decision=flag_conflict``) — FLAG ONLY, never an auto-rebase. The
+    scanner reads the conflict state from the same listing call that
+    already drives the merge decision.
+    """
+
+    repos: tuple[str, ...]
+    api: PrApiClient
+    keystone: MergeKeystone
+    notifier: MergeNotifier
+    overlay: str = ""
+    solo_overlay: bool = False
+    #: The swept repos that take the solo path alone (review-exempt): a non-exempt sibling never switches it off.
+    solo_repos: frozenset[str] = frozenset()
+    #: On ``flag_no_review`` for an own CI-green PR, enqueue ONE claimable
+    #: reviewing task so the loop dispatches the cold review whose recorded
+    #: verdict the next sweep merges on. Only meaningful on the solo-overlay
+    #: path (full autonomy + ``require_human_approval_to_merge=false``) — set
+    #: by ``scanner_factories`` exactly there; a human-approval overlay never enters
+    #: ``_evaluate_solo_overlay`` so it is never armed here in practice.
+    auto_review_dispatch: bool = False
+    review_dispatcher: "ReviewDispatcher | None" = None
+    #: The operator's own forge identities. The review-arm is scoped to
+    #: PRs authored by one of these — ``list_open_prs`` returns colleagues' PRs
+    #: too, and a colleague's PR must never be auto-scheduled for review. Empty
+    #: means no PR is confirmable as ours, so nothing is armed (fail closed).
+    self_identities: tuple[str, ...] = ()
+    #: Bot→user DM seam for a HELD substrate merge (ping-and-hold). ``None`` keeps
+    #: the legacy log-only behaviour; ``scanner_factories`` wires the production
+    #: ``notify_with_fallback`` adapter so the owner is pinged ONCE per held
+    #: substrate diff (deduped via the BotPing ledger on the per-diff key).
+    substrate_pinger: "substrate.SubstratePinger | None" = None
+    #: The owner id the headless sweep re-presents as ``--human-authorized``
+    #: for a ``blast_class=substrate`` CLEAR, read from the owner's standing
+    #: substrate-merge grant. Empty (no grant) preserves the
+    #: hold-for-owner behaviour verbatim — a substrate CLEAR is never auto-merged;
+    #: the keystone refuses and the sweep pings-and-holds. When set, the sweep
+    #: presents it and (only if EVERY gate passes and the keystone confirms the id
+    #: still equals the grant's owner) the substrate PR auto-merges + notifies.
+    #: The solo-overlay bypass reads the same id through
+    #: ``solo_overlay_substrate_authorized``, so both merge paths honour the
+    #: delegation identically.
+    substrate_standing_authorizer: str = ""
+    #: The per-pass merge-update allowance, reset by :meth:`scan` so a base
+    #: that moves under a whole open-PR set mints a bounded number of CI runs.
+    branch_update_budget: branch_update.TickBudget = field(default_factory=branch_update.TickBudget)
+    #: Reads whether a head's patch is unchanged, so a clearance follows a merge of main to the new head.
+    head_lineage: LineageReader | None = None
+    #: Who reviews and merges each repository's merge requests; another team's is never merged here.
+    inventory_writer: Callable[..., object] | None = None
+    inventory_invalidator: Callable[[str], object] | None = None
+    monotonic: Callable[[], float] = time.monotonic
+    #: A pass reads about 200 open PRs at about 0.85 s each; ``SweepOrder`` resumes the rest on the next pass.
+    scan_deadline_seconds: ClassVar[float] = 240.0
+    name: str = "pr_sweep"
+
+    def scan(self) -> list[ScanSignal]:
+        self.branch_update_budget.reset()
+        signals: list[ScanSignal] = []
+        listed, errors, unlisted = self._list_for_scan()
+        inventory: list[PrInventoryEntry] = []
+        order = SweepOrder.for_pass(listed, overlay=self.overlay)
+        ordered = order.prs
+        unread, slowest = 0, 0.0
+        for index, pr in enumerate(ordered):
+            if scan_deadline_near(self.monotonic, reserve=slowest):
+                unread = len(ordered) - index
+                break
+            started = self.monotonic()
+            attempt = self._evaluate_for_scan(pr)
+            slowest = max(slowest, self.monotonic() - started)
+            if isinstance(attempt, ScannerError):
+                errors.append(attempt)
+                continue
+            if attempt is not None:
+                self._log_attempt(attempt)
+                signals.append(signal_from_attempt(attempt, overlay=self.overlay))
+            if attempt is None or not attempt.merged:
+                inventory.append(inventory_entry(pr, attempt, identities=self.self_identities))
+        order.record_stop(len(ordered) - unread, listed_all=not unlisted)
+        if unread or unlisted:
+            logger.warning("pr_sweep: the scan deadline left %d PR(s), %d repo(s) unread", unread, unlisted)
+        self._publish_inventory(inventory, errors, complete=not errors and not unread and not unlisted)
+        if errors and not signals:
+            # Nothing produced this pass, so surface the first error and let the dispatcher record it.
+            raise errors[0]
+        if errors:
+            logger.warning(
+                "pr_sweep: %d recoverable error(s) during pass, preserving %d accumulated signal(s): %s",
+                len(errors),
+                len(signals),
+                "; ".join(str(exc) for exc in errors),
+            )
+        return signals
+
+    def _publish_inventory(
+        self, inventory: "list[PrInventoryEntry]", errors: list[ScannerError], *, complete: bool
+    ) -> None:
+        """Write a pass that read every open PR; withdraw the last one when this pass missed some."""
+        if complete:
+            write_inventory_for_scan(self.inventory_writer, self.overlay, inventory, self.repos, errors)
+        elif self.inventory_invalidator is not None:
+            try:
+                self.inventory_invalidator(self.overlay)
+            except (OSError, ValueError):
+                logger.warning("pr_sweep could not invalidate its PR inventory; signals are unaffected", exc_info=True)
+
+    def _list_for_scan(self) -> tuple[list[PrSummary], list[ScannerError], int]:
+        listed: list[PrSummary] = []
+        errors: list[ScannerError] = []
+        for index, slug in enumerate(self.repos):
+            if scan_deadline_near(self.monotonic):
+                return listed, errors, len(self.repos) - index
+            try:
+                listed.extend(self._list_open_prs(slug))
+            except ScannerError as exc:
+                # Record and continue, so a later repo's failure never discards earlier merge signals.
+                errors.append(exc)
+        return listed, errors, 0
+
+    def _evaluate_for_scan(self, pr: PrSummary) -> MergeAttempt | ScannerError | None:
+        try:
+            return self._evaluate(pr)
+        except ScannerError as exc:
+            return exc
+        except Exception:
+            logger.exception("pr_sweep failed to evaluate %s#%s", pr.slug, pr.number)
+            return None
+
+    def evaluate_one(self, *, slug: str, pr_id: int) -> MergeAttempt | None:
+        """Run the same decision ladder for a single open PR, on demand.
+
+        The event-driven complement to the periodic :meth:`scan`: when a
+        ``merge_safe`` :class:`ReviewVerdict` is recorded for a PR the sweep
+        is waiting on, the merge must not idle a full tick cadence (a parallel
+        human merge wins that race). Fetches the one PR through the same
+        ``list_open_prs`` adapter and runs the identical :meth:`_evaluate`, so
+        the on-demand path and the periodic sweep can never drift. Returns the
+        :class:`MergeAttempt` (``None`` when the PR is no longer open, so a
+        merged / closed PR is a quiet no-op rather than an error).
+        """
+        pr = next((candidate for candidate in self._list_open_prs(slug) if candidate.number == pr_id), None)
+        if pr is None:
+            return None
+        attempt = self._evaluate(pr)
+        self._log_attempt(attempt)
+        return attempt
+
+    @staticmethod
+    def _log_attempt(attempt: MergeAttempt) -> None:
+        logger.info(
+            "pr_sweep %s#%d decision=%s reason=%s merged=%s",
+            attempt.slug,
+            attempt.pr_id,
+            attempt.decision,
+            attempt.reason,
+            attempt.merged,
+        )
+
+    def _list_open_prs(self, slug: str) -> list[PrSummary]:
+        try:
+            return self.api.list_open_prs(slug=slug)
+        except ScannerError:
+            # Auth / rate-limit / missing-scope: propagate to the dispatcher
+            # so this scanner is recorded in ``report.errors`` and skipped for
+            # one tick. Silently swallowing would mask the failure.
+            raise
+        except Exception as exc:
+            logger.exception("pr_sweep failed to list PRs for %s", slug)
+            raise ScannerError(
+                scanner="pr_sweep",
+                error_class=ScannerErrorClass.UNKNOWN,
+                detail=f"Could not list open PRs for {slug} ({type(exc).__name__})",
+            ) from exc
+
+    def _regrade_a_failed_row_whose_cause_changed(self, pr: PrSummary) -> None:
+        try:
+            regrade_if_a_failed_row_changed(pr, ctx=self._review_ctx())
+        except Exception:
+            logger.exception("pr_sweep could not queue the rubric regrade for %s#%d", pr.slug, pr.number)
+
+    def _evaluate(self, pr: PrSummary) -> MergeAttempt:
+        if pr.is_conflicted:
+            return self._flag_conflict(pr)
+        skip_reason = queue_hold(pr) or precondition_skip_reason(pr)
+        if skip_reason is not None:
+            return skip_attempt(pr, reason=skip_reason)
+        if not allows(pr.slug, RepoAction.MERGE_UNATTENDED, forge=pr.host_kind):
+            return skip_attempt(pr, reason=SWEEP_MERGE_GRANT_REQUIRED)
+        self._regrade_a_failed_row_whose_cause_changed(pr)
+        lookup = look_up_clear(pr, reader=self.head_lineage)
+        if lookup.clear is None:
+            unusable = lookup.unusable is not None
+            if unusable:
+                self._flag(slug=pr.slug, pr_id=pr.number, reason=CLEAR_PRESENT_UNUSABLE_REASON, url=pr.url)
+            if self.is_solo(pr.slug):
+                refusal = unowned_pr_refusal(pr, identities=self.self_identities, flag=self._flag)
+                return refusal or self._evaluate_solo_overlay(pr, unusable_clear=unusable)
+            return self._evaluate_no_clear_collaborative(pr)
+        return self._evaluate_with_clear(pr, lookup.clear)
+
+    def is_solo(self, slug: str) -> bool:
+        return self.solo_overlay or slug.casefold() in self.solo_repos
+
+    def _evaluate_with_clear(self, pr: PrSummary, clear: MergeClear) -> MergeAttempt:
+        ci_skip, failing = ci_gate_verdict(pr)
+        if ci_skip is not None:
+            return self._ci_block(pr, reason=ci_skip, failing=failing)
+        if held := rubric_hold(pr, ctx=self._review_ctx()):
+            return held
+        return self._merge(pr=pr, clear=clear)
+
+    def _ci_block(self, pr: PrSummary, *, reason: str, failing: set[str]) -> MergeAttempt:
+        return ci_block_attempt(
+            pr,
+            reason=reason,
+            failing=failing,
+            remedy=lambda candidate: branch_update.remedy_stale_base(
+                candidate, ctx=self._remedy_ctx(), budget=self.branch_update_budget
+            ),
+        )
+
+    def _remedy_ctx(self) -> branch_update.RemedyContext:
+        return branch_update.RemedyContext(
+            api=self.api, flag=self._flag, self_identities=self.self_identities, overlay=self.overlay
+        )
+
+    def _evaluate_solo_overlay(self, pr: PrSummary, *, unusable_clear: bool = False) -> MergeAttempt:
+        """Merge a green+clean+cold-reviewed PR on a solo overlay without a CLEAR.
+
+        Runs the same CI verdict gate as the CLEAR path so a red or pending
+        check still blocks. The solo bypass skips only the per-diff CLEAR — it still requires a recorded
+        INDEPENDENT cold-review (a ``merge_safe`` :class:`ReviewVerdict` at
+        the live head whose reviewer is not the maker). Without that record
+        the scanner refuses to merge and emits a flag-level signal so the
+        only-identity-on-the-repo maker can never self-merge. Once both the
+        CI gate and the cold-review gate pass, calls
+        :meth:`PrApiClient.merge_pr_bound` — the bound merge runs the
+        §17.4.3 SHA-bind AND the not-draft + FAILED-live-CI
+        re-checks inside ``execute_bound_merge`` itself, so a force-push OR a
+        green→red / open→draft flip in the TOCTOU window between this snapshot
+        and the PUT can no longer slip an unreviewed / broken head through this
+        bypass (the keystone CLEAR path can't be used here because it needs a
+        CLEAR row, but the SHA-bind + re-check floor applies without one).
+
+        A substrate diff HOLDS unless a standing owner opt-in authorizes it
+        — read through the keystone's own
+        :func:`~teatree.core.merge.authorization.substrate_standing_authorization`,
+        so this path and the CLEAR path reach one policy decision for the same
+        PR. The cold-review gate above is unaffected: substrate is a
+        blast-radius sign-off, never a quality gate. *unusable_clear* only re-labels
+        the no-review refusal — a recorded cold review still merges.
+        """
+        ci_skip, failing = ci_gate_verdict(pr)
+        if ci_skip is not None:
+            return self._ci_block(pr, reason=ci_skip, failing=failing)
+        review = head_review_state(slug=pr.slug, pr_id=pr.number, head_sha=pr.head_sha)
+        if review.held_verdicts:
+            self._flag(slug=pr.slug, pr_id=pr.number, reason=review.hold_reason, url=pr.url, detail=review.hold_detail)
+            return held_head_attempt(pr, review=review, armed=arm_cold_review(pr, ctx=self._review_ctx()))
+        if review.authorizing_verdict is None or not review_stands_behind(
+            slug=pr.slug, pr_id=pr.number, head_sha=pr.head_sha
+        ):
+            return self._flag_no_review(pr, unusable_clear=unusable_clear)
+        if held := rubric_hold(pr, ctx=self._review_ctx()) or substrate.solo_overlay_hold(
+            self.substrate_pinger,
+            pr=pr,
+            overlay=self.overlay,
+            presented_authorizer=self.substrate_standing_authorizer,
+        ):
+            return held
+        authorizing = review.authorizing_verdict
+        result = self.api.merge_pr_bound(
+            slug=pr.slug,
+            pr_id=pr.number,
+            expected_head_oid=pr.head_sha,
+        )
+        if not result.merged:
+            return (
+                awaiting_critic_attempt(pr, reason=result.refusal)
+                if result.waiting
+                else blocked_merge_attempt(pr, reason_prefix="solo_overlay_merge_refused", refusal=result.refusal)
+            )
+        self._announce_merge(pr, merged_sha=result.merged_sha)
+        logger.info("pr_sweep merged %s#%d at %s on verdict %s", pr.slug, pr.number, result.merged_sha, authorizing)
+        return MergeAttempt(
+            slug=pr.slug,
+            pr_id=pr.number,
+            decision="merged",
+            merged=True,
+            merged_sha=result.merged_sha,
+            reason="solo_overlay_no_clear",
+            authorizing_verdict=authorizing,
+        )
+
+    def _evaluate_no_clear_collaborative(self, pr: PrSummary) -> MergeAttempt:
+        """Flag a colleague-facing own PR that is green+clean+up-to-date but uncleared.
+
+        The COLLABORATIVE-overlay complement of :meth:`_evaluate_solo_overlay`:
+        on a non-solo overlay the sweep cannot auto-merge an uncleared PR — a
+        colleague review is the gate (and the chokepoint already disables an
+        auto review-REQUEST). But a silent ``no_clear_for_head`` skip leaves the
+        user unaware their own PR turned green. When the PR is authored by the
+        operator (``self_identities``), CI-green, and NOT behind main (draft /
+        conflict / changes-requested are already filtered upstream), DM the user
+        the MR link + "mergeable, ready to request review" — exactly ONCE per
+        head via the :class:`MergeableNotified` ledger (a re-tick on the same
+        head / a ledger error degrades to the quiet ``no_clear_for_head`` skip),
+        re-firing only on a new commit. Notify-only: the sweep never requests
+        review and never merges. Every other case (colleague author, behind
+        main, red/pending CI) falls through to the existing skip.
+
+        Unreachable for a repo :meth:`is_solo` admits; a quiet :class:`MergeableNotified` row is not solo
+        coverage.
+        """
+        ci_skip, failing = ci_gate_verdict(pr)
+        if ci_skip is not None:
+            return self._ci_block(pr, reason=ci_skip, failing=failing)
+        if not own_or_same_repo(pr, self_identities=self.self_identities) or pr.behind_main:
+            return skip_attempt(pr, reason="no_clear_for_head")
+        if not record_mergeable_notified(pr=pr, overlay=self.overlay):
+            return skip_attempt(pr, reason="no_clear_for_head")
+        self._flag(slug=pr.slug, pr_id=pr.number, reason=MERGEABLE_AWAITING_REVIEW_REASON, url=pr.url)
+        return MergeAttempt(
+            slug=pr.slug,
+            pr_id=pr.number,
+            decision="flag_mergeable",
+            reason=MERGEABLE_AWAITING_REVIEW_REASON,
+            url=pr.url,
+        )
+
+    def _flag_conflict(self, pr: PrSummary) -> MergeAttempt:
+        """Surface a conflicted open PR — flag only, never an auto-rebase."""
+        self._flag(slug=pr.slug, pr_id=pr.number, reason="conflict", url=pr.url)
+        return MergeAttempt(slug=pr.slug, pr_id=pr.number, decision="flag_conflict", reason="conflict", url=pr.url)
+
+    def _flag_no_review(self, pr: PrSummary, *, unusable_clear: bool = False) -> MergeAttempt:
+        """Refuse a solo-overlay auto-merge with no recorded cold-review, then arm the review.
+
+        The maker≠checker boundary still forbids a self-merge — that part is
+        flag-only. What changes is the loop no longer just logs: when
+        ``auto_review_dispatch`` is on it enqueues ONE claimable reviewing task
+        (deduped per head) whose recorded ``merge_safe`` verdict the NEXT sweep
+        merges on. Draft / red-CI / conflict never reach here (the sweep skips
+        them upstream), so an armed task only ever covers a green+clean own PR.
+
+        The reason names the CLEAR when an unusable one covers this PR:
+        ``solo_overlay_no_review`` is a definite verdict about review, and emitting it
+        for a PR whose CLEAR merely missed the live head pointed readers at the wrong
+        cause. The review is armed either way — a fresh verdict unblocks both.
+
+        A head carrying a standing HOLD never reaches here — :func:`head_review_state`
+        refuses first and arms its one answering review — unless the owner answered every one of them
+        on a card and no pass covers the head yet: that head is due its independent review. A reviewer who
+        looked and said no is not "no independent review".
+        """
+        from teatree.core.review.review_arming import report_exhausted_review_rounds
+
+        exhausted = self.auto_review_dispatch and report_exhausted_review_rounds(
+            slug=pr.slug, pr_id=pr.number, pr_url=pr.url, head_sha=pr.head_sha
+        )
+        self._flag(
+            slug=pr.slug,
+            pr_id=pr.number,
+            reason=REVIEW_ROUNDS_EXHAUSTED if exhausted else "no_independent_review",
+            url=pr.url,
+        )
+        return no_review_attempt(
+            pr,
+            unusable_clear=unusable_clear,
+            exhausted=exhausted,
+            ctx=self._review_ctx(),
+        )
+
+    def _review_ctx(self) -> ReviewArmContext:
+        return ReviewArmContext(self.review_dispatcher, self.auto_review_dispatch, self.self_identities, self.overlay)
+
+    def _flag(self, *, slug: str, pr_id: int, reason: str, url: str, detail: str = "") -> None:
+        try:
+            self.notifier.flag(slug=slug, pr_id=pr_id, reason=reason, url=url, detail=detail)
+        except Exception:
+            logger.exception("pr_sweep failed to post flag notification for %s#%d", slug, pr_id)
+
+    def _merge(self, *, pr: PrSummary, clear: MergeClear) -> MergeAttempt:
+        # For a substrate-labeled CLEAR, re-present the owner's standing delegation as
+        # ``--human-authorized`` (read from the standing grant, empty without one).
+        # Presented ONLY for substrate so the interactive non-substrate refusal guard is
+        # never tripped; the keystone still runs every gate and only authorizes when the
+        # presented id equals the grant's owner. A non-substrate CLEAR (or no grant)
+        # presents nothing.
+        standing_authorizer = (
+            self.substrate_standing_authorizer
+            if self.substrate_standing_authorizer and clear.blast_class == MergeClear.BlastClass.SUBSTRATE
+            else ""
+        )
+        merged, merged_sha, error, escalation_kind, standing_delegation_by = self.keystone.merge_clear(
+            clear_id=int(clear.pk), human_authorized=standing_authorizer
+        )
+        if merged:
+            self._announce_merge(pr, merged_sha=merged_sha)
+            if standing_delegation_by:
+                # "Informed, not asked": the standing delegation
+                # auto-merged a substrate PR — DM the owner (PR #, title, blast_class,
+                # CLEAR id, merge SHA, authorizer) once via the BotPing ledger.
+                substrate.ping_substrate_auto_merged(
+                    self.substrate_pinger,
+                    pr=pr,
+                    clear=clear,
+                    authorizer=standing_delegation_by,
+                    merged_sha=merged_sha,
+                )
+            return MergeAttempt(
+                slug=pr.slug,
+                pr_id=pr.number,
+                decision="merged",
+                merged=True,
+                merged_sha=merged_sha,
+                reason="all_green",
+            )
+        if escalation_kind in AWAITING_ESCALATION_KINDS:
+            return awaiting_critic_attempt(pr, reason=error)
+        if escalation_kind == "substrate" or clear.is_substrate():
+            substrate.ping_substrate_hold(self.substrate_pinger, pr=pr, reviewed_sha=clear.reviewed_sha, error=error)
+        return MergeAttempt(slug=pr.slug, pr_id=pr.number, decision="blocked", reason=error or "keystone_refused")
+
+    def _announce_merge(self, pr: PrSummary, *, merged_sha: str) -> None:
+        try:
+            self.notifier.announce(pr, merged_sha=merged_sha)
+        except Exception:
+            logger.exception("pr_sweep failed to post merge notification for %s#%d", pr.slug, pr.number)

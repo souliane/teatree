@@ -1,0 +1,4 @@
+{% load ac_ui %}{% ac_board "Lifecycle board" %}
+{% for group in board.groups %}{% ac_board_group group.name hue=group.hue %}{% for column in group.columns %}{% include "dash/sections/lifecycle_column.html" with hue=group.hue %}{% endfor %}{% endac_board_group %}{% endfor %}
+{% if board.include_ignored and board.hidden %}{% ac_board_group "Hidden" %}{% for column in board.hidden %}{% include "dash/sections/lifecycle_column.html" with hue=0 %}{% endfor %}{% endac_board_group %}{% endif %}
+{% endac_board %}

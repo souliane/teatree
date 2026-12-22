@@ -1,0 +1,100 @@
+# Once a week, re-resolves the whole dependency graph (`uv lock --upgrade`) and opens or updates one pull request with
+# it. Dependabot proposes one package at a time; this keeps the transitive pins from drifting between its proposals.
+#
+# The resolve honours `exclude-newer` in pyproject.toml: it locks only releases at least that old, and each dated
+# escape keeps its own date. The generated pages are regenerated on the new lock (the CLI pages follow typer, click
+# and rich). The body says what moved (scripts/ci/lock_delta.py) and whether the branch changes only uv.lock and
+# generated pages (scripts/ci/refresh_scope.py).
+#
+# The pull request is opened with the workflow's own token, so it starts no workflow run until it is closed and
+# reopened, and nothing arms a merge: a merge armed with that token would land on main without starting main's runs.
+name: Weekly uv.lock refresh
+
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uv-lock-upgrade
+  cancel-in-progress: false
+
+jobs:
+  refresh-lockfile:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true
+          cache-python: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      # The resolve overwrites uv.lock, so the versions before it are kept first.
+      - name: Keep the lockfile as it was
+        run: cp uv.lock "$RUNNER_TEMP/uv.lock.before"
+      - name: Re-resolve every pin
+        run: uv lock --upgrade
+      - name: Did the lockfile change
+        id: diff
+        run: |
+          if git diff --quiet uv.lock; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Say what the resolve moved
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          python3 scripts/ci/lock_delta.py --before "$RUNNER_TEMP/uv.lock.before" --after uv.lock \
+            --body-out "$RUNNER_TEMP/body.md"
+      - name: Regenerate the generated pages on the new lock
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          uv sync --locked
+          uv run python -m scripts.ci.regenerate_docs
+      - name: Open or update the refresh pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing="$(gh pr list --state open --limit 100 --json headRefName \
+            -q '[.[].headRefName | select(startswith("chore/uv-lock-upgrade"))][0] // empty')"
+          branch="${existing:-chore/uv-lock-upgrade-$(date +%Y-%W)}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add -A
+          git commit -m "chore(deps): weekly uv.lock upgrade"
+          {
+            echo
+            echo "### Paths"
+            echo
+            if uv run python scripts/ci/refresh_scope.py --base origin/main --head HEAD > "$RUNNER_TEMP/scope.txt"; then
+              echo "Only uv.lock and generated pages change."
+            else
+              echo "This branch changes more than uv.lock and generated pages:"
+              echo
+              sed 's/^/    /' "$RUNNER_TEMP/scope.txt"
+            fi
+            echo
+            echo "Opened with the workflow's own token: close and reopen it to start CI."
+          } >> "$RUNNER_TEMP/body.md"
+          git push --force-with-lease origin "$branch"
+          if gh pr view "$branch" --json number -q .number >/dev/null 2>&1; then
+            gh pr edit "$branch" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$branch" --base main --title "chore(deps): weekly uv.lock upgrade" \
+              --body-file "$RUNNER_TEMP/body.md"
+          fi

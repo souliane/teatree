@@ -1,0 +1,43 @@
+{% load ac_ui dash_format %}{% if variant == "chip" %}{% with text=pr.repo|add:"!"|add:pr.iid|add:" · "|add:pr.label %}{% if pr.state == "merged" %}{% ac_badge text "ok" href=pr.url target="_blank" data_test="pr-chip" %}{% elif pr.state == "voided" %}{% ac_badge text "warn" href=pr.url target="_blank" data_test="pr-chip" %}{% elif pr.state == "review_requested" or pr.state == "approved" %}{% ac_badge text "info" href=pr.url target="_blank" data_test="pr-chip" %}{% else %}{% ac_badge text href=pr.url target="_blank" data_test="pr-chip" %}{% endif %}{% endwith %}{% elif variant == "card" %}
+{% ac_object_card card.title href=card.link_url subtitle=card.subtitle badges=card.badges next=card.next_step attention=card.needs_you id="pr-"|add:card.dom_id data_test="pr-card" data_object="mr" data_variant="card" data_pr_card=card.ref %}
+  {% if card.review_link %}<p class="dash-note"><a href="{{ card.review_link }}" target="_blank" rel="noopener noreferrer">Review request</a>, asked {{ card.review_age }} ago{% if card.review_reasks %}, reminded {{ card.review_reasks }} time{{ card.review_reasks|pluralize }}{% endif %}. Next reminder: {{ card.review_due }}</p>{% endif %}
+  <details class="dash-details"><summary>Details</summary><dl class="dash-facts">{% for label, value in card.facts %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl></details>
+  {% if card.ticket_id or card.enqueue_buttons %}{% ac_card_actions %}
+    {% if card.ticket_id %}{% url 'dash:ticket_drawer' card.ticket_id as drawer_url %}{% url 'dash:task_action' card.ticket_id as task_action_url %}{% ac_button "Open ticket" size="sm" hx_get=drawer_url hx_target="#drawer" hx_swap="innerHTML" %}{% endif %}
+    {% for button in card.enqueue_buttons %}
+      {% if button.enabled %}{% ac_button button.label size="sm" post=task_action_url hidden_phase=button.phase hx_target="#drawer" hx_swap="innerHTML" %}{% else %}{% ac_button button.label size="sm" disabled_reason=button.reason|default:"Not available now" %}{% endif %}
+    {% endfor %}
+  {% endac_card_actions %}{% endif %}
+{% endac_object_card %}
+{% elif variant == "merged" %}
+<li data-test="merge-card" data-component="mr" data-object="mr" data-variant="merged">
+  <div class="dash-list-main">
+    <span class="dash-ticket"><a href="{{ row.pr_url }}" target="_blank" rel="noopener">{% if row.title %}{{ row.title }}</a> <span class="ac-muted">#{{ row.number }}</span>{% else %}Pull request #{{ row.number }}</a>{% endif %}</span>
+    <p class="dash-note">{{ row.elapsed_note|capfirst }}{% if row.measured and row.longest_wait %}. The longest wait began {{ row.longest_wait_start|when }}: {{ row.longest_wait|lower }}, {{ row.longest_wait_duration }}{% elif not row.measured %}: when its tasks could start was not recorded{% endif %}.{% if row.measured and not row.parks_retained %} Pauses for a usage limit are missing here.{% endif %}</p>
+  </div>
+  {% if row.hand_cancels or row.inferred_hand_tasks %}<p class="dash-row">{% if row.hand_cancels %}{% ac_badge "Cancelled by hand" "warn" value=row.hand_cancels %}{% endif %}{% if row.inferred_hand_tasks %}{% ac_badge "Made by hand" value=row.inferred_hand_tasks title="Tasks that were probably created by hand" %}{% endif %}</p>{% endif %}
+  {% if row.measured_split or row.scorecard_badges or row.scorecard %}<details class="dash-details"><summary>Details</summary><div class="dash-stack">
+    {% if row.measured_split %}<dl class="dash-facts">{% for label, value in row.measured_split %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>{% endif %}
+    {% if row.scorecard_badges %}<div class="dash-stack" role="group" aria-label="Scorecard">{% for badges in row.scorecard_badges %}<p class="dash-row">{% for badge in badges %}{% ac_badge badge.label badge.tone value=badge.value title=badge.title %}{% endfor %}</p>{% endfor %}</div>
+    {% elif row.scorecard %}<p>{{ row.scorecard }}</p>{% endif %}
+  </div></details>{% endif %}
+</li>
+{% elif variant == "open_age" %}
+<li data-component="mr" data-object="mr" data-variant="open_age" data-pull-request="{{ row.url }}">
+  <a class="dash-list-main" href="{{ row.url }}" target="_blank" rel="noopener">{{ row.url }}</a>
+  <p class="dash-row"><span>{{ row.age }}</span>{% if row.stale %}{% with hours=threshold|floatformat:0 %}{% ac_badge "Open for long" "warn" title="More than "|add:hours|add:" hours" %}{% endwith %}{% endif %}</p>
+</li>
+{% elif variant == "share" %}{% if summary.working_share %}<div class="dash-through" data-component="mr" data-object="mr" data-variant="share">{% ac_stat "Time agents worked" summary.working_share note="of the last merged ones" %}</div>{% endif %}{% elif variant == "speed" %}
+<div data-component="mr" data-object="mr" data-variant="speed">
+  {% if summary.working_share %}
+    <p>In the last {% if summary.merged_count > 1 %}{{ summary.merged_count }} merged pull requests{% else %}merged pull request{% endif %}, agents worked {{ summary.working_share }} of the time.{% if summary.top_wait %} The longest wait was: {{ summary.top_wait|lower }}.{% endif %}
+      <a href="{% url 'dash:cycle_time' %}#merge-waits">See where the time went</a></p>
+  {% elif summary.merged_count %}
+    <p>The last merged pull requests carry no times. The next one says how long the work took and what it waited for.</p>
+  {% else %}
+    <p>Once a pull request is merged, this says how long the work took and what it waited for.</p>
+  {% endif %}
+</div>
+{% elif variant == "interventions" %}
+<p class="dash-note" data-component="mr" data-object="mr" data-variant="interventions">For each merged pull request, people cancelled at least {{ summary.interventions_per_merge }} runs and created about {{ summary.inferred_hand_tasks_per_merge }} tasks by hand.</p>
+{% endif %}

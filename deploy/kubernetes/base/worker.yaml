@@ -1,0 +1,249 @@
+# The worker pod: the loop cadence owner (the forge-writer component adds, beside it, the one process that sends forge
+# writes). It starts once this release's init has left its marker, on the admin's node (the control database and the
+# home volume are shared). It posts one Job per agent run, serves the bridge, writes the run files, reads each run's
+# socket and holds the private signing key (in its home); the public half comes from init. Runs write the checkouts it
+# reads, so it finds the guarded git first, as the admin does.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  # The predecessor serves until its successor boots and stands by; the upgrade then has it yield the worker locks.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: teatree
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: worker
+      terminationGracePeriodSeconds: 360
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's own account by number (teatree.deploy_layout.IMAGE_UID), so the kubelet can tell it is not root.
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        # The pod's group owns its secret files and sockets; every container reads them through it.
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: teatree
+                  app.kubernetes.io/component: admin
+      initContainers:
+        - name: wait-for-init
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: wait-for-init
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+              readOnly: true
+      containers:
+        - name: worker
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: worker
+            # Longer than the stop grace, shorter than the liveness probe's patience.
+            - name: FACTORY_WORKER_STANDBY_SECONDS
+              value: "420"
+            - name: PATH
+              value: /src/deploy/image/priv-bin:/opt/factory/venv/bin:/opt/factory/clis/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/factory/.local/bin
+            - name: GIT_CONFIG_COUNT
+              value: "2"
+            - name: GIT_CONFIG_KEY_0
+              value: core.fsmonitor
+            - name: GIT_CONFIG_VALUE_0
+              value: "false"
+            - name: GIT_CONFIG_KEY_1
+              value: core.hooksPath
+            - name: GIT_CONFIG_VALUE_1
+              value: /usr/local/share/factory-git-guard/hooks
+          readinessProbe:
+            exec: &workerHeartbeat
+              command: [/opt/factory/venv/bin/python, -P, -m, teatree.loops.worker_readiness]
+            timeoutSeconds: 5
+          # Let the worker recover a brief loss of readiness before restarting it.
+          livenessProbe:
+            exec: *workerHeartbeat
+            initialDelaySeconds: 180
+            periodSeconds: 60
+            timeoutSeconds: 20
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              memory: 4Gi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+            - name: tmp
+              mountPath: /tmp
+            - name: control-db
+              mountPath: /var/lib/teatree/control-db
+            - name: secrets-worker
+              mountPath: /run/factory-secrets
+              readOnly: true
+            - name: github-read-token
+              mountPath: /run/factory-github-read-token
+              readOnly: true
+            - name: api-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            - name: agent-state
+              mountPath: /run/factory-agent-run-sockets
+              subPath: runs
+            - name: agent-state
+              mountPath: /run/factory-agent-bridge
+              subPath: bridge
+            - name: agent-state
+              mountPath: /run/factory-agent-runs
+              subPath: run-files
+            - name: agent-state
+              mountPath: /run/factory-agent-trust
+              subPath: trust
+              readOnly: true
+            - name: agent-state
+              mountPath: /run/factory-agent-sessions
+              subPath: claude-projects
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: home
+        - name: control-db
+          persistentVolumeClaim:
+            claimName: control-db
+        # Review checkouts and scratch clones of the largest repository, a few at once; past it the worker is evicted.
+        - name: tmp
+          emptyDir:
+            sizeLimit: 10Gi
+        # The forge writer's GitHub App read tokens for the worker (read permissions only); empty without the writer.
+        - name: github-read-token
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        # Per container, the secrets its role reads (teatree.secret_store.secret_mounts), one file per id; any may be absent.
+        # People's own Secrets are mounted whole, so a new person needs no change here; every agent runs in a run pod.
+        - name: secrets-worker
+          projected:
+            # Each file root:1001, mode 0440 (288): readable by the pod's group, by no one else.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-secrets
+                  optional: true
+                  items:
+                    - key: factory-control-db-url
+                      path: factory-control-db-url
+                    - key: factory-decision-model-account-id
+                      path: factory-decision-model-account-id
+                    - key: factory-decision-model-api-key
+                      path: factory-decision-model-api-key
+                    - key: factory-e2e-logins
+                      path: factory-e2e-logins
+                    - key: factory-github-bot-token
+                      path: factory-github-bot-token
+                    - key: factory-gitlab-bot-token
+                      path: factory-gitlab-bot-token
+                    - key: factory-model-api-key
+                      path: factory-model-api-key
+                    - key: factory-model-login
+                      path: factory-model-login
+                    - key: factory-notion-token
+                      path: factory-notion-token
+                    - key: factory-outlook-client-id
+                      path: factory-outlook-client-id
+                    - key: factory-outlook-client-secret
+                      path: factory-outlook-client-secret
+                    - key: factory-outlook-tenant-id
+                      path: factory-outlook-tenant-id
+                    - key: factory-sentry-token
+                      path: factory-sentry-token
+                    - key: factory-slack-app-token
+                      path: factory-slack-app-token
+                    - key: factory-slack-bot-token
+                      path: factory-slack-bot-token
+              - secret:
+                  name: factory-personal-anthropic
+                  optional: true
+              - secret:
+                  name: factory-personal-claude
+                  optional: true
+              - secret:
+                  name: factory-personal-github
+                  optional: true
+              - secret:
+                  name: factory-personal-gitlab
+                  optional: true
+              - secret:
+                  name: factory-personal-microsoft
+                  optional: true
+              - secret:
+                  name: factory-personal-notion
+                  optional: true
+              - secret:
+                  name: factory-personal-slack
+                  optional: true
+        - name: api-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+        - name: agent-state
+          persistentVolumeClaim:
+            claimName: agent-state

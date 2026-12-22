@@ -1,0 +1,221 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event SessionStart",
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/standing_rules_start.py",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/stranded_work_start.py",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/gate_escape_deferred.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|NotebookEdit|Grep|Glob|TaskCreate|TaskUpdate",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PreToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PreToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*[Ss]lack.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PreToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__(?:[^tp\\n].*|t(?:[^e\\n].*|e(?:[^a\\n].*|a(?:[^t\\n].*|t(?:[^r\\n].*|r(?:[^e\\n].*|e(?:[^e\\n].*|e(?:[^_\\n].*|_(?:[^_\\n].*|_(?:_.*|.*__.*))?)?)?)?)?)?)?)?|p(?:[^l\\n].*|l(?:[^u\\n].*|u(?:[^g\\n].*|g(?:[^i\\n].*|i(?:[^n\\n].*|n(?:[^_\\n].*|_(?:[^t\\n].*|t(?:[^3\\n].*|3(?:[^_\\n].*|_(?:[^t\\n].*|t(?:[^e\\n].*|e(?:[^a\\n].*|a(?:[^t\\n].*|t(?:[^r\\n].*|r(?:[^e\\n].*|e(?:[^e\\n].*|e(?:[^_\\n].*|_(?:[^_\\n].*|_(?:_.*|.*__.*))?)?)?)?)?)?)?)?)?)?)?)?)?)?)?)?)?)?)?$|^ListMcpResources(?:Tool)?$|^ReadMcpResource(?:DirTool|Tool)?$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PreToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PreToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "CronCreate|ScheduleWakeup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PreToolUse",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|Read|Grep|Glob|TaskCreate|TaskUpdate|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PostToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PostToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "CronCreate|CronDelete|ScheduleWakeup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PostToolUse",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/owner_turn_context.py",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PostToolUse",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "TaskCreated": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event TaskCreated",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "InstructionsLoaded": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event InstructionsLoaded",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event PreCompact",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event SessionEnd",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event Stop",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/hook_router.py --event SubagentStop",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${FACTORY_SRC_DIR}/hooks/scripts/run-hook.sh ${FACTORY_SRC_DIR}/hooks/scripts/interactive_prompt_opt_in.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

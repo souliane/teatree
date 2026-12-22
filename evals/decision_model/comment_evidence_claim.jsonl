@@ -1,0 +1,15 @@
+{"kind": "comment_evidence_claim", "comment": "The migration drops the tags column but nothing copies its data first.", "gold": "claims"}
+{"kind": "comment_evidence_claim", "comment": "Could you add a test for the empty title case?", "gold": "no claim"}
+{"kind": "comment_evidence_claim", "comment": "Nice refactor, this reads much better.", "gold": "no claim"}
+{"kind": "comment_evidence_claim", "comment": "test_sync_merge fails on this branch: expected 2 notes, got 3.", "gold": "claims"}
+{"kind": "comment_evidence_claim", "comment": "Maybe rename `n` to `note` for readability.", "gold": "no claim"}
+{"kind": "comment_evidence_claim", "comment": "The README still documents the old --verbose flag, which this change removed.", "gold": "claims"}
+{"kind": "comment_evidence_claim", "comment": "I wonder whether the cache should be cleared on logout.", "gold": "no claim"}
+{"kind": "comment_evidence_claim", "comment": "There is no error handling when the export file cannot be written.", "gold": "claims"}
+{"kind": "comment_evidence_claim", "comment": "This function returns None on the error path, so the caller crashes on .title.", "gold": "claims"}
+{"kind": "comment_evidence_claim", "comment": "Consider extracting this block into a helper.", "gold": "no claim"}
+{"kind": "comment_evidence_claim", "comment": "Looks fine to me.", "gold": "no claim"}
+{"kind": "comment_evidence_claim", "comment": "The new endpoint is missing from the OpenAPI schema.", "gold": "claims"}
+{"kind": "comment_evidence_claim", "comment": "Why is the timeout 30 seconds here?", "gold": "no claim"}
+{"kind": "comment_evidence_claim", "comment": "This might break on Windows paths, not sure.", "gold": "unclear"}
+{"kind": "comment_evidence_claim", "comment": "CI is red on the lint job: two unused imports in sync.py.", "gold": "claims"}

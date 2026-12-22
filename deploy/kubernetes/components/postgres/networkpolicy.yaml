@@ -1,0 +1,55 @@
+# Only the factory's own pods reach the database: the roles that read factory-control-db-url (init and admin, the
+# worker and its forge writer, MCP, the Slack listener, the receiver, the one-off carry). The run pods and the egress
+# proxy never do.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: postgres
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [teatree]
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [admin, worker, mcp, slack-listener, webhook-receiver]
+      ports:
+        - protocol: TCP
+          port: 5432
+---
+# The way out from those pods to the database's port, and nowhere else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: control-database-clients
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [teatree]
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [admin, worker, mcp, slack-listener, webhook-receiver]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: teatree
+              app.kubernetes.io/component: postgres
+      ports:
+        - protocol: TCP
+          port: 5432

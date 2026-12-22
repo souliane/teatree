@@ -1,0 +1,49 @@
+{
+  "decisions": {
+    "decision_model": {
+      "decision": "retain",
+      "reason": "Off until the owner sets the decision model's URL and mode"
+    },
+    "foreign_branch_push_gate_enabled": {
+      "decision": "retain",
+      "reason": "Kept as an operator-controlled switch"
+    },
+    "gate_relaxation_gate_enabled": {
+      "decision": "retain",
+      "reason": "Kept as an operator-controlled switch"
+    },
+    "mcp_every_caller_is_admin": {
+      "decision": "retain",
+      "reason": "Off: the registry says who is an admin; an instance whose people are all admins may turn it on"
+    },
+    "mr_description_first_line_check": {
+      "decision": "retain",
+      "reason": "Off until an instance asks the first line of a description to match its title pattern"
+    },
+    "out_of_band_merge_gate_enabled": {
+      "decision": "retain",
+      "reason": "Kept as an operator-controlled switch"
+    },
+    "raw_pid_kill_gate_enabled": {
+      "decision": "retain",
+      "reason": "The raw-pid kill gate can be switched off on its own, without the master fail-open switch"
+    },
+    "skill_loading_gate_enabled": {
+      "decision": "retain",
+      "reason": "Kept as an operator-controlled switch"
+    },
+    "snapshot_baseline_gate_enabled": {
+      "decision": "retain",
+      "reason": "Kept as an operator-controlled switch"
+    },
+    "standing_start_assigned": {
+      "decision": "retain",
+      "reason": "Off until an admin chooses to let the standing yes cover every issue assigned to admins alone"
+    },
+    "worker_quiescing": {
+      "decision": "retain",
+      "reason": "Keep transient worker-quiesce control for orderly shutdown"
+    }
+  },
+  "version": 1
+}

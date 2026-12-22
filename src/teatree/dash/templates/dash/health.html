@@ -1,0 +1,13 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Health{% endblock %}
+{% block content %}
+  {% url 'dash:health_bands' as bands_url %}
+  {% ac_poll bands_url id="health-bands" every=5 %}{% include "dash/sections/health_bands.html" %}{% endac_poll %}
+  {% include "dash/sections/connectors.html" %}
+  {% if skipped is not None %}
+    {% ac_section "Skipped tickets" id="skipped" note="You chose not to start them." %}<div id="skipped-starts">{% include "dash/sections/skipped_starts.html" %}</div>{% endac_section %}
+  {% endif %}
+  {% include "dash/sections/deploys.html" %}
+  <p class="dash-note">This page comes from {{ instance_label }}.</p>
+{% endblock %}

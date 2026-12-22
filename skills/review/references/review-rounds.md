@@ -1,0 +1,11 @@
+# Review rounds on one MR
+
+The rules behind `/t3:review` § "Receiving Code Review" for a multi-round review of one MR.
+
+- **Fix the defect class each round.** Grep every instance and consumer, then report a consumer table with each disposition; fixing only cited lines does not close the finding.
+- **Carry review context forward.** Give every returning reviewer the prior findings and decisions, including after a full-read fallback; verify a delta without reopening settled calls unless new evidence invalidates them.
+- **Measure review rounds.** `RoundMetric.rounds_per_ticket("review")` reports the count; after three settled rounds on a ticket, a new head needs owner review before another dispatch on any review arm. A new head with a recorded ancestor verdict gets the orchestrator's delta brief with prior findings, decisions, rubric grades and PR-side commits since that head. Re-grade rows touched by the delta or lacking a cited file; carried passing rows keep their original grader and rationale. A named full-review fallback applies when lineage, base or git evidence is unsuitable.
+- **Say whether the change needs the fix and carries the defect.** Every finding in the verdict answers `necessity` (`required`, or `optional` for an improvement the change does not need) and `scope` (`in_change` when the change introduces the defect or touches its lines, `outside_change` when it was there before). An optional finding is recorded as a nit and an outside one as a note, so only a defect the change needs fixed and carries can hold it; a critical finding keeps its kind.
+- **Keep venue limits separate from findings.** A venue that cannot read CI, run needed tests or open the plan returns `review_venue_limit` without a verdict. A code or checks blocker can support a hold.
+- After one fix round and a delta review, what remains is listed as known gaps. At a round cap the cause is fixed and the cap is not raised.
+- On a colleague's MR every existing note is read first, and only points nobody has raised are posted; what is posted, asked or blocked is `COLLEAGUE_MR_RULE` (`src/teatree/core/review/colleague_mr_rule.py`). On the owner's own MR a blocking finding is fixed in the MR instead of posted.

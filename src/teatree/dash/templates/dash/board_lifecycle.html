@@ -1,0 +1,16 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Tickets{% endblock %}
+{% block content %}
+  {% with shown=board.total|stringformat:"s" %}{% ac_page_head shown|add:" tickets" lead="From the idea to the merge, left to right. Open a ticket to see what happened and to move it on." %}{% endac_page_head %}{% endwith %}
+  {% url 'dash:board_lifecycle' as lifecycle_url %}
+  {% ac_filter_bar label="Filter tickets" action=lifecycle_url submit="Filter" %}
+    {% ac_field "Number or title" name="text" type="search" value=filters.text id="filter-text" data_test="board-filter-text" %}
+    {% ac_field "Whose" name="role" options=filters.role_options value=filters.role id="filter-role" %}
+    {% ac_field "Kind" name="kind" options=filters.kind_options value=filters.kind id="filter-kind" %}
+    {% ac_field "Also set aside and ignored" name="ignored" type="checkbox" value=filters.include_ignored id="filter-ignored" %}
+  {% endac_filter_bar %}
+  {% ac_poll columns_url id="board" every=4 %}{% include "dash/sections/lifecycle_columns.html" %}{% endac_poll %}
+  {% ac_dialog "Ticket" id="ticket-panel" side=True panel="drawer" data_test="ticket-panel" %}{% endac_dialog %}
+{% endblock %}
+{% block extra_head %}{% include "dash/sections/board_drawer_js.html" %}{% endblock %}

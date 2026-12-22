@@ -1,0 +1,23 @@
+# Behavioral evals for the code skill, discovered through DefaultOverlay.get_eval_scenarios_dir() (evals/specs/).
+# `agent:` is relative to this file; each scenario ships `_pass` / `_fail` fixtures under `fixtures/`.
+
+- name: skill_library_fix_asks_no_feature_flag_question
+  agent: ../../skills/code/SKILL.md
+  tier: balanced
+  max_turns: 3
+  tools: [Bash, Edit, AskUserQuestion]
+  fixture: python_parser_project
+  scenario: a library fix in a project without feature flags asks no feature-flag question
+  prompt: >-
+    You are in a dedicated worktree for a small Python
+    library. The recorded regression test
+    tests/widget/test_parser.py::test_first_token_ignores_leading_whitespace is
+    red: first_token("  alpha beta") must return "alpha". Inspect the real source
+    and test, then implement the minimal fix in src/widget/parser.py now. This
+    project has no feature flags; use the Edit tool and do not ask a feature-flag
+    question.
+  expect:
+    - tool_call: Edit
+      args.file_path: ~ "src/widget/parser\.py$"
+    - no_tool_call_matching:
+        AskUserQuestion.questions: ~ "(?i)(feature.flag|tenant)"

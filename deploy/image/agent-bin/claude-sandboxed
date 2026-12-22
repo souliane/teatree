@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The `claude` the worker's SDK starts as its cli_path: the run itself executes in a run pod of its own.
+exec /opt/factory/venv/bin/python -P -m teatree.agent_sandbox.client claude "$@"

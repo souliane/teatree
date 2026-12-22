@@ -1,0 +1,54 @@
+# Re-asks scripts/ci/refresh_scope.py on every later push to a weekly lock-refresh branch, so its reviewer sees when
+# the branch carries more than uv.lock and generated pages. That alone never fails the check (a bump is never
+# refused); it fails only when the diff cannot be read.
+#
+# pull_request_target: the base branch's workflow and script judge the branch, so a push cannot rewrite its own judge,
+# and nothing from the branch is run.
+name: Lock refresh path scope
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lock-refresh-scope-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    if: startsWith(github.head_ref, 'chore/uv-lock-upgrade')
+    runs-on: ${{ github.event.repository.private && vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          enable-cache: true
+          cache-python: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Name the paths beyond uv.lock and the generated pages
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -o pipefail
+          git fetch --no-tags --quiet origin "pull/${PR}/head"
+          status=0
+          uv run python scripts/ci/refresh_scope.py --base "$BASE_SHA" --head "$HEAD_SHA" | tee "$RUNNER_TEMP/scope.txt" \
+            || status="${PIPESTATUS[0]}"
+          if [ "$status" -eq 1 ]; then
+            echo "::warning::this refresh changes more than uv.lock and generated pages; review it as a change"
+            cat "$RUNNER_TEMP/scope.txt" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi

@@ -1,0 +1,13 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Sessions{% endblock %}
+{% block content %}
+  {% ac_page_head "What agents did" lead="A session is one run of an agent, the newest first. Open one to read what it wrote and did." %}{% endac_page_head %}
+  {% if sessions is None %}
+    <div>{% ac_notice tone="warning" %}Agent sessions could not be read. Load the page again; if this stays, look at Health.{% endac_notice %}</div>
+  {% elif sessions %}
+    <ul class="dash-list" data-ui-local="row-list">{% for row in sessions %}{% include "dash/components/session_row.html" with variant="full" %}{% endfor %}</ul>
+  {% else %}
+    {% ac_empty_state "No agent has worked yet" text="Start a ticket on the board, and what its agents do is listed here." %}
+  {% endif %}
+{% endblock %}

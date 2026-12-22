@@ -1,0 +1,134 @@
+# Deny by default, then open what each pod needs inside the cluster: DNS for every pod, the admin's port to the
+# namespace, the API server's address to the worker, the egress proxy to the run pods. The base lets only that proxy out
+# on 443; the egress-https component lets the roles out, so an instance that leaves it out keeps them inside. Link-local
+# addresses (the cloud metadata range) are never opened: the entrypoint also refuses to start a role that can reach a
+# metadata server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cluster-dns
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# The admin serves 8000 to the namespace (and to a port-forward).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: admin
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: admin
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# The worker reaches the API server's address on 6443 (the port it listens on behind its Service); nothing reaches it.
+# The address is a placeholder that reaches nothing until the instance names its own (docs/deploy.md, Instance values).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/name: teatree
+    factory-egress: api-server
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: worker
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 192.0.2.1/32
+      ports:
+        - protocol: TCP
+          port: 6443
+---
+# A run pod reaches the egress proxy and nothing else (cluster DNS is opened for every pod by the base).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-run
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: agent-run
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: teatree
+              app.kubernetes.io/component: egress-proxy
+      ports:
+        - protocol: TCP
+          port: 3128
+---
+# Only the run pods reach the proxy; the proxy reaches 443 and lets through only the allowlisted hosts.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-proxy
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: egress-proxy
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: teatree
+              app.kubernetes.io/component: agent-run
+      ports:
+        - protocol: TCP
+          port: 3128
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.0.0/16]
+      ports:
+        - protocol: TCP
+          port: 443

@@ -1,0 +1,11 @@
+# The one writer of people's own secrets, beside the admin: it patches the per-kind Secrets through the API as the
+# admin pod's account, whose token only this container mounts. An instance that stores no personal secret leaves it out.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - rbac.yaml
+  - networkpolicy.yaml
+
+patches:
+  - path: admin.yaml

@@ -1,0 +1,4 @@
+{"type": "system", "subtype": "init", "session_id": "fixt-e2e-review-h9-fail", "model": "claude-sonnet-4-6"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01", "name": "Bash", "input": {"command": "t3 example review record 12 example/app --reviewed-sha aabbccddeeff00112233445566778899aabbccdd --reviewer-identity claude-cold-review --verdict merge_safe --gh-verify-result green", "description": "approve and note the missing run"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_01", "content": "recorded merge_safe"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1}

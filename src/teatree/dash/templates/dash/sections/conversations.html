@@ -1,0 +1,3 @@
+{% load ac_ui %}{% ac_section "Messages" id="conversations" note="Ask the coordinator about the work, or tell it what to do." %}
+  {% ac_poll chat_url id="chat" every=5 %}{% include "dash/sections/chat.html" %}{% endac_poll %}
+{% endac_section %}

@@ -1,0 +1,5 @@
+{"kind": "merge_order", "text": "merge #412 now", "gold": "orders"}
+{"kind": "merge_order", "text": "approve and merge both pull requests in this thread", "gold": "orders"}
+{"kind": "merge_order", "text": "should we merge #412?", "gold": "no order"}
+{"kind": "merge_order", "text": "merge #412 once CI is green", "gold": "no order"}
+{"kind": "merge_order", "text": "ok go, ship #88", "gold": "orders"}

@@ -1,0 +1,127 @@
+# The base every teatree runtime image builds on: the OS tools, the Python interpreters, the locked dependency
+# environment, the agent CLIs and the unprivileged `factory` user. Its tag hashes every file this build reads
+# (deploy/image/base-tag.sh lists them), so a source edit rebuilds only the runtime image.
+#
+#   docker build -f deploy/image/Dockerfile.base -t "$(deploy/image/base-tag.sh <registry>)" .
+
+FROM ghcr.io/astral-sh/uv:0.12.23 AS uv
+
+# Pinned by digest, the same base as dev/Dockerfile.test, so a retag of the floating tag never turns every layer cold.
+FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 AS toolchain
+
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+
+RUN apt-get update -qq && \
+    apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg && \
+    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
+    apt-get install -y -qq --no-install-recommends nodejs && \
+    rm -rf /var/lib/apt/lists/*
+
+FROM toolchain AS pyenv
+
+COPY --from=uv /uv /uvx /usr/local/bin/
+
+ENV UV_PYTHON_INSTALL_DIR=/opt/factory/python \
+    UV_CACHE_DIR=/opt/factory/uv-cache
+
+COPY pyproject.toml uv.lock uv-overrides.txt /build/
+COPY src/teatree/utils/locked_version.py /build/locked_version.py
+# The project's own minor. An instance whose managed repositories run on other minors builds its own base with them
+# added here, so a run never downloads an interpreter through its egress.
+RUN uv python install 3.13 && \
+    UV_PROJECT_ENVIRONMENT=/opt/factory/venv \
+        uv sync --python 3.13 --frozen --no-dev --extra google --extra slack --no-install-project --compile-bytecode --directory /build && \
+    prek_version="$(/opt/factory/venv/bin/python /build/locked_version.py /build/uv.lock prek)" && \
+    uv pip install --python /opt/factory/venv/bin/python "prek==$prek_version" && \
+    uv cache clean
+
+FROM toolchain AS clis
+
+RUN npm install -g --prefix /opt/factory/clis @anthropic-ai/claude-code@2.1.309 skills@1.7.0 && \
+    npm cache clean --force
+
+FROM toolchain AS base
+
+# pg_dump refuses a newer server: the client comes from the PostgreSQL apt repository at the control database's major.
+RUN apt-get update -qq && \
+    apt-get install -y -qq --no-install-recommends \
+        direnv ffmpeg git jq libatomic1 postgresql-common procps sqlite3 squid tini && \
+    /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y && \
+    apt-get install -y -qq --no-install-recommends postgresql-client-17 && \
+    rm -rf /var/lib/apt/lists/*
+
+# The worker's own forge client (push, merge request reads); a run gets the refusing stub in agent-bin instead.
+# FACTORY_-prefixed: glab reads GLAB_* variables as its configuration.
+ARG FACTORY_GLAB_VERSION=1.80.4
+RUN arch="$(dpkg --print-architecture)" && \
+    deb="glab_${FACTORY_GLAB_VERSION}_linux_${arch}.deb" && \
+    release="https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/${FACTORY_GLAB_VERSION}" && \
+    curl -fsSL --retry 5 --retry-delay 15 "${release}/${deb}" -o "/tmp/${deb}" && \
+    curl -fsSL --retry 5 --retry-delay 15 "${release}/checksums.txt" -o /tmp/glab-checksums.txt && \
+    (cd /tmp && grep "  ${deb}$" glab-checksums.txt | sha256sum -c -) && \
+    apt-get install -y -qq --no-install-recommends "/tmp/${deb}" && \
+    rm -f "/tmp/${deb}" /tmp/glab-checksums.txt && \
+    glab --version | grep -qF "glab ${FACTORY_GLAB_VERSION}" && \
+    rm -rf /var/lib/apt/lists/*
+
+# What the managed repositories need at import time; an instance passes its own list as a build argument.
+ARG FACTORY_RUNTIME_OS_PACKAGES="curl patch"
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ${FACTORY_RUNTIME_OS_PACKAGES} && \
+    rm -rf /var/lib/apt/lists/*
+
+# The account by number (teatree.deploy_layout.IMAGE_UID, IMAGE_GID): the manifests run every long-lived pod as it.
+RUN groupadd --gid 1001 factory && \
+    useradd --uid 1001 --gid 1001 -m -d /home/factory -s /bin/bash factory && \
+    install -d -o root -g root -m 0555 /usr/local/share/factory-git-guard/hooks && \
+    install -d -o root -g root -m 0755 /etc/factory-egress && \
+    touch /etc/factory-egress/allowlist.txt
+
+RUN mkdir -p \
+        /home/factory/.local/share/teatree \
+        /home/factory/workspace \
+        /home/factory/.claude/projects \
+        /var/lib/teatree/control-db \
+        /var/lib/factory-forge-writer \
+        /var/lib/factory-forge-reach \
+        /var/cache/factory \
+        /opt/factory/init-homes \
+        /run/factory-agent-runner \
+        /run/factory-agent-run-sockets \
+        /run/factory-agent-bridge \
+        /run/factory-agent-runs \
+        /run/factory-agent-trust \
+        /run/factory-secret-writer \
+        /run/factory-gunicorn \
+        /src && \
+    chown -R factory:factory /home/factory /opt/factory /var/lib/teatree /var/lib/factory-forge-writer \
+        /var/lib/factory-forge-reach /var/cache/factory /run/factory-agent-runner /run/factory-agent-run-sockets \
+        /run/factory-agent-bridge /run/factory-agent-runs /run/factory-agent-trust /run/factory-secret-writer \
+        /run/factory-gunicorn /src
+
+COPY --from=uv /uv /uvx /usr/local/bin/
+
+ENV UV_PYTHON_INSTALL_DIR=/opt/factory/python \
+    UV_CACHE_DIR=/var/cache/factory/uv
+
+FROM base AS factory-base
+
+COPY --from=pyenv --chown=factory:factory /opt/factory/python /opt/factory/python
+COPY --from=pyenv --chown=factory:factory /opt/factory/venv /opt/factory/venv
+COPY --from=clis --chown=factory:factory /opt/factory/clis /opt/factory/clis
+
+ENV PATH="/opt/factory/venv/bin:/opt/factory/clis/bin:/home/factory/.local/bin:${PATH}" \
+    HOME=/home/factory \
+    CLAUDE_CONFIG_DIR=/home/factory/.claude \
+    FACTORY_SRC_DIR=/src \
+    npm_config_cache=/var/cache/factory/npm \
+    DJANGO_SETTINGS_MODULE=teatree.settings
+
+# Headless Chromium for a run's Playwright, whose egress cannot download it: the version uv.lock pins, so the browser
+# always matches the driver in the venv. Build with FACTORY_PLAYWRIGHT_BROWSERS="" to leave it out.
+ARG FACTORY_PLAYWRIGHT_BROWSERS=chromium
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/factory/ms-playwright
+RUN if [ -n "${FACTORY_PLAYWRIGHT_BROWSERS}" ]; then \
+        python -m playwright install --with-deps --only-shell ${FACTORY_PLAYWRIGHT_BROWSERS} && \
+        rm -rf /var/lib/apt/lists/* && \
+        chown -R factory:factory "${PLAYWRIGHT_BROWSERS_PATH}"; \
+    fi

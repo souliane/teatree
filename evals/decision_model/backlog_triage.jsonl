@@ -1,0 +1,15 @@
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/101 | Add CSV export to reports | enhancement", "gold": "keep"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/102 | Support Python 3.8 | wontfix", "gold": "close"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/103 | It's slow | ", "gold": "needs info"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/104 | Tags for notes | duplicate", "gold": "close"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/105 | Search returns 500 for emoji | bug", "gold": "keep"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/106 | something about login | ", "gold": "needs info"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/107 | Typo in README: 'teh notes' | documentation", "gold": "keep"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/108 | Crash when syncing | bug,needs-repro", "gold": "needs info"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/109 | Make it better | ", "gold": "needs info"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/110 | Dates shown in UTC instead of local time | bug", "gold": "keep"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/111 | How do I change the theme? | question,answered", "gold": "close"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/112 | Move CI to the new runners | infrastructure", "gold": "keep"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/113 | Offline mode | enhancement,discussion", "gold": "unclear"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/114 | Old sync protocol v1 support | obsolete", "gold": "close"}
+{"kind": "backlog_triage", "listed": "https://github.com/acme/notes/issues/115 | Crash on startup | bug,waiting-for-reporter", "gold": "needs info"}

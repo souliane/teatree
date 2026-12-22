@@ -1,0 +1,193 @@
+# The webhook receiver: each signed forge delivery becomes one row of the factory's database, then the worker reacts.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webhook-receiver
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: webhook-receiver
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: webhook-receiver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: teatree
+        app.kubernetes.io/component: webhook-receiver
+    spec:
+      serviceAccountName: webhook-receiver
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's own account by number (teatree.deploy_layout.IMAGE_UID), so the kubelet can tell it is not root.
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        # The pod's group owns its secret files and sockets; every container reads them through it.
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: teatree
+                  app.kubernetes.io/component: admin
+      initContainers:
+        - name: wait-for-init
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: wait-for-init
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: webhook-receiver
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: webhook-receiver
+            # Its public host alone (the component's replacement), never the admin's hosts from factory-config.
+            - name: FACTORY_ALLOWED_HOSTS
+              value: replaced-from-factory-webhook-public-url.invalid
+          ports:
+            - name: hooks
+              containerPort: 8090
+          readinessProbe:
+            tcpSocket:
+              port: hooks
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: home
+              mountPath: /home/factory
+            # Runs write the checkouts; this role reads none, so an empty folder covers them.
+            - name: no-checkouts
+              mountPath: /home/factory/workspace
+            - name: control-db
+              mountPath: /var/lib/teatree/control-db
+            - name: secrets-webhook-receiver
+              mountPath: /run/factory-secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: no-checkouts
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        # The one writable path off the claims, since the root filesystem is read-only (gunicorn's worker files).
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: home
+          persistentVolumeClaim:
+            claimName: home
+        - name: control-db
+          persistentVolumeClaim:
+            claimName: control-db
+        # The secrets this role reads (teatree.secret_store.secret_mounts), one file per id; any may be absent.
+        - name: secrets-webhook-receiver
+          projected:
+            # Each file root:1001, mode 0440 (288): readable by the pod's group, by no one else.
+            defaultMode: 288
+            sources:
+              - secret:
+                  name: factory-secrets
+                  optional: true
+                  items:
+                    - key: factory-control-db-url
+                      path: factory-control-db-url
+                    - key: factory-github-app-webhook-secret
+                      path: factory-github-app-webhook-secret
+                    - key: factory-github-hook-webhook-secret
+                      path: factory-github-hook-webhook-secret
+                    - key: factory-gitlab-hook-signing-key
+                      path: factory-gitlab-hook-signing-key
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: webhook-receiver
+  labels:
+    app.kubernetes.io/name: teatree
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webhook-receiver
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: webhook-receiver
+spec:
+  selector:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: webhook-receiver
+  ports:
+    - name: hooks
+      port: 8090
+      targetPort: hooks
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: webhook-receiver
+  labels:
+    app.kubernetes.io/name: teatree
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: webhook-receiver
+  # No egress of its own: the postgres component's client policy opens the database, the base DNS to every pod.
+  policyTypes: [Ingress, Egress]
+  # Only the ingress controller reaches it: the instance replaces the placeholder with its controller's namespace.
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: replace-with-the-ingress-controller-namespace
+      ports:
+        - protocol: TCP
+          port: 8090

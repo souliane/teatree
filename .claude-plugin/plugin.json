@@ -1,0 +1,27 @@
+{
+  "name": "t3",
+  "description": "A code factory for multi-repo projects.",
+  "author": {
+    "name": "souliane",
+    "url": "https://github.com/souliane"
+  },
+  "homepage": "https://github.com/souliane/teatree",
+  "repository": "https://github.com/souliane/teatree",
+  "license": "MIT",
+  "keywords": [
+    "development",
+    "lifecycle",
+    "worktree",
+    "multi-repo",
+    "tdd"
+  ],
+  "userConfig": {
+    "mcp_url": {
+      "type": "string",
+      "title": "Factory MCP server",
+      "description": "The address of the factory MCP server this plugin connects to. Replace the placeholder with your instance's address.",
+      "required": true,
+      "default": "https://factory.example.com/mcp"
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# The hosts every run may reach through the egress proxy, on port 443 only. A leading dot covers every subdomain.
+# An instance adds its own hosts (forges, package registries, test sites) in the file the deployment mounts at
+# /etc/factory-egress/allowlist.txt, never here.
+
+# The model API and its sign-in refresh
+.anthropic.com
+.claude.ai
+.claude.com

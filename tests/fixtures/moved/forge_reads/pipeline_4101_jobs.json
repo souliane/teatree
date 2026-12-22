@@ -1,0 +1,4 @@
+[
+  {"id": 51001, "name": "pytest", "stage": "test", "status": "success", "pipeline": {"id": 4101, "ref": "main", "sha": "1111111111111111111111111111111111111111"}, "web_url": "https://forge.example/example/other/-/jobs/51001"},
+  {"id": 51002, "name": "ruff", "stage": "test", "status": "success", "pipeline": {"id": 4101, "ref": "main", "sha": "1111111111111111111111111111111111111111"}, "web_url": "https://forge.example/example/other/-/jobs/51002"}
+]

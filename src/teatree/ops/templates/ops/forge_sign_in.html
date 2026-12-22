@@ -1,0 +1,18 @@
+{% extends "dash/base.html" %}
+{% load static ac_ui %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="dash-sign-in" aria-label="Sign in">
+  <img src="{% static 'dash/logo.jpg' %}" width="590" height="640" alt="TeaTree">
+  <div>
+    <h1 class="sr-only">Sign in to TeaTree</h1>
+    {% for message in messages %}{% ac_notice tone="danger" %}{{ message }}{% endac_notice %}{% endfor %}
+    {% if refusal %}{% ac_notice tone="danger" %}{{ refusal }}{% endac_notice %}{% endif %}
+    {% if forges %}<nav class="dash-stack" aria-label="Operator sign-in">
+      {% for forge, title in forges %}{% url 'operator-oauth-start' forge as start_url %}{% with asked=next|urlencode:'' %}{% ac_button "Sign in with "|add:title kind="primary" block=True href=start_url|add:"?next="|add:asked %}{% endwith %}{% endfor %}
+    </nav>
+    <p class="dash-note">Only people an administrator added can sign in.</p>
+    {% else %}<p>No sign-in is set up here yet. An administrator opens a one-use link, then connects GitHub under Settings.</p>{% endif %}
+  </div>
+</section>
+{% endblock %}

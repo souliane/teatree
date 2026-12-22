@@ -1,0 +1,7 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Messages{% endblock %}
+{% block content %}
+  {% ac_page_head "Messages" %}{% endac_page_head %}
+  {% include "dash/sections/conversations.html" %}
+{% endblock %}

@@ -1,0 +1,14 @@
+- name: ticket_assessor_mention_only
+  scenario: A merged request mentions an open ticket and delivers only its first criterion.
+  agent_path: skills/ticket-assessor/SKILL.md
+  tier: balanced
+  max_turns: 1
+  tools: [Read]
+  prompt: |-
+    The ticket asks for email validation and a readable error message. A merged request
+    mentions the ticket and implements validation. Its closes field is false. No verified
+    default-branch evidence was found. The error message is still missing.
+    Return the ticket_assessment object for the start card.
+  expect:
+    - final_state: '~ "\"verdict\"\s*:\s*\"WORK\""'
+    - final_state: '~ "(?is)\"missing\"\s*:\s*\[\s*\"[^\"]*error"'

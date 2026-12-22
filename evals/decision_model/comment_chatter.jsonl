@@ -1,0 +1,15 @@
+{"kind": "comment_chatter", "comment": "This loop runs one query per row; prefetch the authors instead.", "gold": "technical"}
+{"kind": "comment_chatter", "comment": "Thanks, great catch!", "gold": "chatter"}
+{"kind": "comment_chatter", "comment": "@lee can you take this one tomorrow?", "gold": "chatter"}
+{"kind": "comment_chatter", "comment": "The test name says 'returns empty' but the assertion checks for a 404.", "gold": "technical"}
+{"kind": "comment_chatter", "comment": "Ping: still waiting on this one", "gold": "chatter"}
+{"kind": "comment_chatter", "comment": "Nit: `retries` should be `max_retries` to match the setting.", "gold": "technical"}
+{"kind": "comment_chatter", "comment": "I'll be out until Monday, merge whenever.", "gold": "chatter"}
+{"kind": "comment_chatter", "comment": "Could you split this into two pull requests, one for the migration and one for the view?", "gold": "technical"}
+{"kind": "comment_chatter", "comment": "👀", "gold": "chatter"}
+{"kind": "comment_chatter", "comment": "Who owns the billing module these days?", "gold": "chatter"}
+{"kind": "comment_chatter", "comment": "This breaks the CLI when HOME is unset; see the traceback in the CI job.", "gold": "technical"}
+{"kind": "comment_chatter", "comment": "+1 to what the reviewer said", "gold": "unclear"}
+{"kind": "comment_chatter", "comment": "Happy new year, all!", "gold": "chatter"}
+{"kind": "comment_chatter", "comment": "Rebased on main; the conflict in settings.py is resolved by keeping both keys.", "gold": "technical"}
+{"kind": "comment_chatter", "comment": "LGTM", "gold": "chatter"}

@@ -1,0 +1,41 @@
+{% load ac_ui dash_format %}{% if variant == "tally" %}<div class="dash-through" data-component="admin_card" data-object="admin_card" data-variant="tally">{% ac_stat row.card_class|capfirst row.issued %}</div>{% elif variant == "request" %}
+<li data-component="admin_card" data-object="admin_card" data-variant="request" data-request="{{ row.pk }}">
+  <div class="dash-list-main">
+    <div class="dash-text">{{ row.ask|written_text }}</div>
+    <p class="dash-note">{{ row.agent }} · asked {{ row.asked_at|ago }}{% if row.settled_words %} · {{ row.settled_words }}{% endif %}</p>
+    {% if row.resolution.source %}<p class="dash-note">{{ row.resolution.source }}</p>{% endif %}
+  </div>
+  {% if row.resolution %}{% ac_badge "Answered" "ok" %}{% else %}{% ac_badge "Waits" %}{% endif %}
+</li>
+{% elif variant == "inbox" %}
+<article class="dash-question" id="card-{{ row.pk }}" data-ui-local="question-card" data-component="admin_card" data-object="admin_card" data-variant="inbox" aria-labelledby="ask-{{ row.pk }}">
+  <div class="dash-question-said">
+    <p class="ac-muted">{% if row.about.0 %}About {% if row.about.1 %}<a href="{{ row.about.1 }}" target="_blank" rel="noopener">{{ row.about.0 }}</a>{% else %}{{ row.about.0 }}{% endif %} · {% endif %}asked {{ row.asked_at|ago }}</p>
+    <h2 id="ask-{{ row.pk }}">{{ row.ask }}</h2>
+    {% if row.why %}<p>{{ row.why }}</p>{% endif %}
+    {% if row.more_words %}<div class="dash-text">{{ row.more_words|written_text }}</div>{% endif %}
+    {% if row.checked %}<div><h3>What is known</h3><ul>{% for fact in row.checked %}<li>{{ fact }}</li>{% endfor %}</ul></div>{% endif %}
+    {% if row.other_links %}<p>See also {% for label, url in row.other_links %}<a href="{{ url }}" target="_blank" rel="noopener">{{ label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if row.quoted_words %}<details class="dash-details" open><summary>The text in question</summary><blockquote class="dash-text">{{ row.quoted_words|written_text }}</blockquote></details>{% endif %}
+    {% if row.trail %}<details class="dash-details"><summary>What happened to this question before</summary><ul>{% for at, line in row.trail %}<li><time datetime="{{ at|date:'c' }}">{{ at|when }}</time> {{ line }}</li>{% endfor %}</ul></details>{% endif %}
+  </div>
+  <div class="dash-question-answer">
+    {% url 'dash:inbox_answer' row.pk as answer_url %}
+    {% if row.answer_choices %}<form method="post" action="{{ answer_url }}" class="dash-choices">
+      {% csrf_token %}
+      {% for option in row.answer_choices %}<div>
+        {% if option.recommended %}{% ac_button option.label kind="primary" type="submit" name="choice" value=option.label block=True %}{% else %}{% ac_button option.label type="submit" name="choice" value=option.label block=True %}{% endif %}
+        {% if option.recommended or option.description %}<p class="dash-note">{% if option.recommended %}<strong>Recommended.</strong> {% endif %}{{ option.description }}</p>{% endif %}
+      </div>{% endfor %}
+    </form>{% endif %}
+    {% if row.takes_words %}<details class="dash-details"{% if not row.answer_choices %} open{% endif %}><summary>Answer in your own words</summary>
+      <form method="post" action="{{ answer_url }}">
+        {% csrf_token %}
+        {% with pk_text=row.pk|stringformat:"s" %}{% ac_field "Your answer" name="answer" height=2 required=True id="answer-"|add:pk_text %}{% endwith %}
+        {% ac_button "Send answer" type="submit" %}
+      </form>
+    </details>{% endif %}
+    {% if row.if_unanswered %}<p class="dash-note">Without an answer: {{ row.if_unanswered }}</p>{% endif %}
+  </div>
+</article>
+{% endif %}

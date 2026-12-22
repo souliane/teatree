@@ -1,0 +1,81 @@
+# The one way out of the run pods' network: CONNECT on 443 to the hosts of the image's allowlist and of this
+# instance's (the egress-allowlist ConfigMap, empty by default). The run pods find it as http://egress-proxy:3128.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egress-proxy
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: egress-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: teatree
+      app.kubernetes.io/component: egress-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: teatree
+        app.kubernetes.io/component: egress-proxy
+    spec:
+      serviceAccountName: egress-proxy
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        # The image's own account by number (teatree.deploy_layout.IMAGE_UID), so the kubelet can tell it is not root.
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+      containers:
+        - name: egress-proxy
+          image: teatree
+          envFrom:
+            - configMapRef:
+                name: factory-config
+          env:
+            - name: FACTORY_ROLE
+              value: egress-proxy
+          ports:
+            - name: proxy
+              containerPort: 3128
+          readinessProbe:
+            tcpSocket:
+              port: proxy
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: egress-allowlist
+              mountPath: /etc/factory-egress
+              readOnly: true
+      volumes:
+        - name: egress-allowlist
+          configMap:
+            name: egress-allowlist
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress-proxy
+  labels:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: egress-proxy
+spec:
+  selector:
+    app.kubernetes.io/name: teatree
+    app.kubernetes.io/component: egress-proxy
+  ports:
+    - name: proxy
+      port: 3128
+      targetPort: proxy

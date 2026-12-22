@@ -1,0 +1,7 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Live{% endblock %}
+{% block content %}
+  {% url 'dash:live_body' as live_url %}
+  {% ac_poll live_url id="live-work" every=5 %}{% include "dash/sections/live_body.html" %}{% endac_poll %}
+{% endblock %}

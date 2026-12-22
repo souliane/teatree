@@ -1,0 +1,10 @@
+# The control database's server in the cluster. single-node includes it; an instance with a server of its own leaves
+# it out, puts that server's URL in its secrets folder as factory-control-db-url, and opens the way to it itself.
+# The Secret factory-postgres (key `password`) must exist before the server's first start: bootstrap.sh creates it
+# and the URL from one password with database-credentials.sh, and never prints either.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - postgres.yaml
+  - networkpolicy.yaml

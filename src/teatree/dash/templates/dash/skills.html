@@ -1,0 +1,47 @@
+{% extends "dash/base.html" %}
+{% load ac_ui %}
+{% block title %}Skills{% endblock %}
+{% block content %}
+  {% url 'dash:skills_refresh' as refresh_url %}
+  {% with total=inventory.teatree_skills|length|stringformat:"s" %}{% ac_page_head total|add:" skills guide the agents" lead="A skill is a written instruction that an agent reads before it works." %}{% ac_form action=refresh_url %}{% ac_button "Look again" type="submit" title="Reads what is installed here and asks whether newer versions exist" %}{% endac_form %}{% endac_page_head %}{% endwith %}
+  {% if operation_error %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=operation_error %}{% endif %}
+  {% if inventory.collision_count %}
+    {% with collisions=inventory.collision_count|stringformat:"s" %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text=collisions|add:" installed skill(s) have the name of a skill of TeaTree, so an agent may read the wrong one. Remove the installed one; both are marked below." %}{% endwith %}
+  {% endif %}
+  {% for diagnostic in inventory.diagnostics %}{% include "dash/components/finding_row.html" with variant="notice" tone="warn" text=diagnostic %}{% endfor %}
+  {% for cycle in inventory.cycles %}{% with path=cycle|join:" → " %}{% include "dash/components/finding_row.html" with variant="notice" tone="danger" text="These skills need each other in a circle: "|add:path %}{% endwith %}{% endfor %}
+
+  <div>{% ac_stats %}
+    {% ac_stat "Come with TeaTree" inventory.teatree_skills|length %}
+    {% ac_stat "Needed from elsewhere" inventory.required_external|length %}
+    {% ac_stat "Same name twice" inventory.collision_count %}
+    {% if inventory.receipt.generated_at %}{% ac_stat "Installed ones were read" inventory.receipt.generated_at|timesince|add:" ago" note=inventory.receipt.freshness %}{% else %}{% ac_stat "Installed ones were read" "Never" note=inventory.receipt.freshness|add:". Press Look again." %}{% endif %}
+  {% endac_stats %}</div>
+
+  {% ac_section "Skills of TeaTree" id="teatree-skills" note="They come with it and change with it." %}
+    {% if inventory.teatree_skills %}<ul class="dash-list" data-ui-local="row-list">{% for row in inventory.teatree_skills %}{% include "dash/components/skill_row.html" with variant="teatree" %}{% endfor %}</ul>{% else %}<p>None was found, so the agents work without instructions. Install TeaTree again.</p>{% endif %}
+  {% endac_section %}
+
+  {% ac_section "Skills from elsewhere" id="required-skills" note="An agent needs them, and something else brings them." %}
+    {% if inventory.required_external %}<ul class="dash-list" data-ui-local="row-list">{% for row in inventory.required_external %}{% include "dash/components/skill_row.html" with variant="required" %}{% endfor %}</ul>{% else %}<p>None is needed.</p>{% endif %}
+    {% if inventory.declared_externals %}<details class="dash-details" id="declared-externals"><summary>Named in <code>apm.yml</code> and read from the installed ones</summary>
+      <ul class="dash-plain-list">{% for reference in inventory.declared_externals %}<li><code>{{ reference }}</code></li>{% endfor %}</ul></details>{% endif %}
+  {% endac_section %}
+
+  {% ac_section "Installed on this machine" id="harness-inventory" %}
+    {% if inventory.receipt.error %}{% include "dash/components/finding_row.html" with variant="notice" tone="warn" text=inventory.receipt.error %}{% endif %}
+    {% ac_filter_bar label="Skill filters" submit="Filter" %}
+      {% ac_field "Name or source" name="q" type="search" value=skill_query id="skill-filter" %}
+      {% ac_field "Which" name="status" options=status_options value=skill_status id="skill-status" %}
+    {% endac_filter_bar %}
+    {% for harness in inventory.harnesses %}{% ac_section harness.label id="harness-"|add:harness.harness.value %}
+      {% if harness.skills %}<ul class="dash-list" data-ui-local="row-list">{% for row in harness.skills %}{% include "dash/components/skill_row.html" with variant="harness" %}{% endfor %}</ul>{% else %}<p>None is known. Press Look again to read what is installed.</p>{% endif %}
+    {% endac_section %}{% endfor %}
+  {% endac_section %}
+
+  {% ac_section "Did the agents read them?" id="attempt-skill-assurance" %}
+    <p>TeaTree records which skills it gave to an agent. That an agent says it used one is its own word, not a proof. What each run did stands under <a href="{% url 'dash:sessions' %}">Sessions</a>.</p>
+    {% if recent_assurance %}<ul class="dash-list" data-ui-local="row-list">{% for attempt_id, assurance in recent_assurance %}<li><div class="dash-list-main">{% include "dash/components/attempt_row.html" with variant="assurance" %}</div><a href="{% url 'dash:sessions' %}">Run {{ attempt_id }}</a></li>{% endfor %}</ul>
+    {% else %}<p>No run has recorded it yet.</p>{% endif %}
+  {% endac_section %}
+{% endblock %}

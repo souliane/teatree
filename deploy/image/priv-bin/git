@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The `git` the privileged roles find first on PATH: nothing a run wrote into a repository runs from here.
+# The source tree is the image's own, no PYTHON* variable of the caller survives, and -P keeps the directory git is called in off sys.path.
+for name in "${!PYTHON@}"; do unset "$name"; done
+export PYTHONPATH=/src/src
+exec /opt/factory/venv/bin/python -P -S -m teatree.agent_sandbox.git_guard "$@"
